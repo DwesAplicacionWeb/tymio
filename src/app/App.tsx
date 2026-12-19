@@ -1,0 +1,366 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  CheckSquare,
+  Clock,
+  Download,
+  Lightbulb,
+  Pause,
+  PictureInPicture2,
+  Play,
+  SkipForward,
+  Snowflake,
+  Upload,
+  X,
+} from "lucide-react";
+import { useTymioStore } from "./useTymioStore";
+import { isTauriRuntime, tauriClient } from "../shared/api/tauriClient";
+import { ambientEngine } from "../shared/audio/ambientEngine";
+import { notifyPhaseCompleted } from "../shared/utils/notifications";
+import {
+  formatMMSS,
+  getTodayDateISO,
+  isHolidaySeason,
+  phaseLabel,
+} from "../shared/utils/time";
+import type { TymioBackup } from "../shared/types";
+import { SnowfallOverlay } from "../shared/components/SnowfallOverlay";
+import { TimerView } from "../features/timer/TimerView";
+import { TasksView } from "../features/tasks/TasksView";
+import { SessionsSummary } from "../features/sessions/SessionsSummary";
+import { AmbientMixer } from "../features/audio/AmbientMixer";
+import { ParkingLotModal } from "../features/distractions/ParkingLotModal";
+
+type Tab = "timer" | "tasks";
+
+export const App: React.FC = () => {
+  const holidaySeason = isHolidaySeason();
+  const [snowEnabled, setSnowEnabled] = useState(holidaySeason);
+  const [activeTab, setActiveTab] = useState<Tab>("timer");
+  const [showParkingLot, setShowParkingLot] = useState(false);
+  const [showWebWidgetFallback, setShowWebWidgetFallback] = useState(false);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const {
+    init,
+    snapshot,
+    setSnapshot,
+    refreshData,
+    distractions,
+    startTimer,
+    pauseTimer,
+    skipPhase,
+    exportBackup,
+    importBackup,
+  } = useTymioStore();
+
+  useEffect(() => {
+    ambientEngine.setPausedForBreak(snapshot.phase !== "focus");
+  }, [snapshot.phase]);
+
+  const pendingDistractions = distractions.filter((d) => !d.resolved).length;
+
+  useEffect(() => {
+    void init();
+
+    let unlistenTick: (() => void) | undefined;
+    let unlistenComplete: (() => void) | undefined;
+    let unlistenParking: (() => void) | undefined;
+
+    void tauriClient.onTimerTick((snap) => {
+      setSnapshot(snap);
+    }).then((fn) => {
+      unlistenTick = fn;
+    });
+
+    void tauriClient.onPhaseCompleted((evt) => {
+      void notifyPhaseCompleted(evt);
+      void refreshData();
+    }).then((fn) => {
+      unlistenComplete = fn;
+    });
+
+    void tauriClient.onOpenParkingLot(() => {
+      setShowParkingLot(true);
+    }).then((fn) => {
+      unlistenParking = fn;
+    });
+
+    return () => {
+      unlistenTick?.();
+      unlistenComplete?.();
+      unlistenParking?.();
+    };
+  }, [init, setSnapshot, refreshData]);
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-100">
+      {holidaySeason && snowEnabled && <SnowfallOverlay />}
+
+      {/* Sidebar */}
+      <aside className="flex w-64 shrink-0 flex-col justify-between border-r border-slate-800/80 bg-slate-950 p-4 overflow-y-auto">
+        <div>
+          <div className="flex items-center justify-between px-2 pt-2.5 pb-2 mb-5">
+            <div className="flex items-center gap-2.5">
+              <div className="relative flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500 font-bold text-white shadow-md shadow-rose-500/20">
+                {holidaySeason && (
+                  <svg
+                    viewBox="0 0 32 32"
+                    className="pointer-events-none absolute -top-3.5 -right-2.5 h-6 w-6 rotate-12 drop-shadow-sm"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4 22 C6 10, 16 4, 26 10 C22 12, 20 16, 20 22 Z"
+                      fill="#dc2626"
+                    />
+                    <path
+                      d="M20 10 C24 8, 28 11, 27 16"
+                      fill="none"
+                      stroke="#dc2626"
+                      strokeWidth="4.5"
+                      strokeLinecap="round"
+                    />
+                    <rect
+                      x="3"
+                      y="20"
+                      width="19"
+                      height="5"
+                      rx="2.5"
+                      fill="#f8fafc"
+                    />
+                    <circle cx="27" cy="17" r="3" fill="#f8fafc" />
+                  </svg>
+                )}
+                T
+              </div>
+              <div>
+                <h1 className="text-base font-bold tracking-tight text-slate-100 leading-none">
+                  Tymio
+                </h1>
+                <span className="text-[11px] text-slate-400">Estudio & Foco</span>
+              </div>
+            </div>
+
+            {holidaySeason && (
+              <button
+                type="button"
+                onClick={() => setSnowEnabled((v) => !v)}
+                title={snowEnabled ? "Desactivar nieve" : "Activar nieve"}
+                className={`rounded-lg p-1.5 transition ${
+                  snowEnabled
+                    ? "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
+                    : "text-slate-500 hover:bg-slate-900 hover:text-slate-300"
+                }`}
+              >
+                <Snowflake className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          <nav className="space-y-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab("timer")}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                activeTab === "timer"
+                  ? "bg-slate-800/90 text-white"
+                  : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+              }`}
+            >
+              <Clock className="h-4 w-4 text-rose-400" />
+              Temporizador
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("tasks")}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                activeTab === "tasks"
+                  ? "bg-slate-800/90 text-white"
+                  : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+              }`}
+            >
+              <CheckSquare className="h-4 w-4 text-sky-400" />
+              Asignaturas y Tareas
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowParkingLot(true)}
+              className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 hover:bg-slate-900 hover:text-slate-200 transition"
+            >
+              <span className="flex items-center gap-2.5">
+                <Lightbulb className="h-4 w-4 text-amber-400" />
+                Parking Lot
+              </span>
+              {pendingDistractions > 0 && (
+                <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                  {pendingDistractions}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                if (isTauriRuntime()) {
+                  await tauriClient.toggleWidgetWindow();
+                } else {
+                  const opened = await tauriClient.toggleWidgetWindow();
+                  if (!opened) {
+                    setShowWebWidgetFallback((v) => !v);
+                  }
+                }
+              }}
+              title="Ctrl+Alt+W"
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 hover:bg-slate-900 hover:text-slate-200 transition"
+            >
+              <PictureInPicture2 className="h-4 w-4 text-emerald-400" />
+              Mini-widget
+            </button>
+          </nav>
+        </div>
+
+        <div className="space-y-3 pt-4">
+          <AmbientMixer />
+          <SessionsSummary />
+
+          <div className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-3 space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Copia de seguridad
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  const data = await exportBackup();
+                  const blob = new Blob([JSON.stringify(data, null, 2)], {
+                    type: "application/json",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `tymio-backup-${getTodayDateISO()}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setBackupMessage("Backup exportado");
+                  window.setTimeout(() => setBackupMessage(null), 2500);
+                }}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-800 bg-slate-950 px-2 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-slate-800"
+              >
+                <Download className="h-3 w-3" />
+                Exportar
+              </button>
+
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-800 bg-slate-950 px-2 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-slate-800"
+              >
+                <Upload className="h-3 w-3" />
+                Importar
+              </button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const text = await file.text();
+                    const parsed = JSON.parse(text) as TymioBackup;
+                    await importBackup(parsed);
+                    setBackupMessage("Backup importado");
+                  } catch {
+                    setBackupMessage("JSON inválido");
+                  }
+                  e.target.value = "";
+                  window.setTimeout(() => setBackupMessage(null), 2500);
+                }}
+              />
+            </div>
+            {backupMessage && (
+              <p className="text-[11px] text-emerald-400 text-center">
+                {backupMessage}
+              </p>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 overflow-hidden bg-gradient-to-br from-slate-950 via-slate-950 to-slate-900">
+        {activeTab === "timer" ? (
+          <TimerView />
+        ) : (
+          <TasksView onStartTaskFocus={() => setActiveTab("timer")} />
+        )}
+      </main>
+
+      {showParkingLot && (
+        <ParkingLotModal onClose={() => setShowParkingLot(false)} />
+      )}
+
+      {showWebWidgetFallback && (
+        <div className="fixed bottom-4 right-4 z-40 flex items-center gap-4 rounded-2xl border border-slate-700 bg-slate-950/95 px-4 py-2.5 shadow-2xl backdrop-blur">
+          <div className="flex items-center gap-2.5">
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${
+                snapshot.phase === "focus"
+                  ? "bg-rose-500"
+                  : snapshot.phase === "short_break"
+                    ? "bg-emerald-400"
+                    : "bg-sky-400"
+              }`}
+            />
+            <div>
+              <div className="font-mono text-xl font-bold leading-none text-slate-50 tabular-nums">
+                {formatMMSS(snapshot.remainingSec)}
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-400">
+                {phaseLabel(snapshot.phase)}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {snapshot.status === "running" ? (
+              <button
+                type="button"
+                onClick={() => void pauseTimer()}
+                className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500 text-white hover:bg-rose-600"
+              >
+                <Pause className="h-4 w-4 fill-current" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void startTimer()}
+                className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500 text-white hover:bg-rose-600"
+              >
+                <Play className="h-4 w-4 fill-current" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void skipPhase()}
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowWebWidgetFallback(false)}
+              className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-800 hover:text-slate-200"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;

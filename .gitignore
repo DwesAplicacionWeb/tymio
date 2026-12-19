@@ -1,0 +1,21 @@
+# Dependencias y compilaciones
+node_modules/
+dist/
+src-tauri/target/
+
+# Base de datos local y logs
+*.db
+*.db-wal
+*.db-shm
+*.log
+npm-debug.log*
+
+# Variables de entorno
+.env
+.env.*
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
