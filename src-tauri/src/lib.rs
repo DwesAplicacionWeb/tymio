@@ -35,6 +35,7 @@ pub fn run() {
                         }
                     } else if shortcut == &distract_sc {
                         if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.unminimize();
                             let _ = win.show();
                             let _ = win.set_focus();
                         }

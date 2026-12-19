@@ -34,6 +34,7 @@ pub fn setup_tray(app: &AppHandle, engine: Arc<TimerEngine>) -> tauri::Result<()
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "show" => {
                 if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.unminimize();
                     let _ = win.show();
                     let _ = win.set_focus();
                 }

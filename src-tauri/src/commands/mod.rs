@@ -190,6 +190,7 @@ pub fn toggle_widget_window(app: AppHandle) -> bool {
 #[tauri::command]
 pub fn show_main_window(app: AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
     }
