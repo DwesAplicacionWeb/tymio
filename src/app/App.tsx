@@ -7,11 +7,14 @@ import {
   Pause,
   PictureInPicture2,
   Play,
+  RefreshCw,
   SkipForward,
   Snowflake,
   Upload,
   X,
 } from "lucide-react";
+import { check } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
 import { useTymioStore } from "./useTymioStore";
 import { isTauriRuntime, tauriClient } from "../shared/api/tauriClient";
 import { ambientEngine } from "../shared/audio/ambientEngine";
@@ -39,7 +42,36 @@ export const App: React.FC = () => {
   const [showParkingLot, setShowParkingLot] = useState(false);
   const [showWebWidgetFallback, setShowWebWidgetFallback] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  const handleCheckUpdate = async () => {
+    if (!isTauriRuntime()) {
+      setUpdateStatus("Solo disponible en la app .exe");
+      window.setTimeout(() => setUpdateStatus(null), 2500);
+      return;
+    }
+    setCheckingUpdate(true);
+    setUpdateStatus("Buscando...");
+    try {
+      const update = await check();
+      if (!update) {
+        setUpdateStatus("Ya tienes la última versión");
+        window.setTimeout(() => setUpdateStatus(null), 3000);
+      } else {
+        setUpdateStatus(`Descargando v${update.version}...`);
+        await update.downloadAndInstall();
+        setUpdateStatus("Instalado. Reiniciando...");
+        await relaunch();
+      }
+    } catch {
+      setUpdateStatus("No se pudo comprobar");
+      window.setTimeout(() => setUpdateStatus(null), 3000);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
   const {
     init,
     snapshot,
@@ -286,6 +318,18 @@ export const App: React.FC = () => {
               </p>
             )}
           </div>
+
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={() => void handleCheckUpdate()}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-[11px] font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50 transition"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`}
+            />
+            {updateStatus ?? "Buscar actualizaciones"}
+          </button>
         </div>
       </aside>
 
