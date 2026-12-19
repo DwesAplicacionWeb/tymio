@@ -1,6 +1,6 @@
 [package]
 name = "tymio"
-version = "0.1.0"
+version = "0.1.3"
 description = "Tymio — Aplicación de escritorio para Pomodoros y planificación de estudio"
 authors = ["Alvaro"]
 edition = "2021"

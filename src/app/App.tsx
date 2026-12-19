@@ -3,6 +3,7 @@ import {
   CheckSquare,
   Clock,
   Download,
+  ExternalLink,
   Lightbulb,
   Pause,
   PictureInPicture2,
@@ -133,11 +134,11 @@ export const App: React.FC = () => {
         <div>
           <div className="flex items-center justify-between px-2 pt-2.5 pb-2 mb-5">
             <div className="flex items-center gap-2.5">
-              <div className="relative flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500 font-bold text-white shadow-md shadow-rose-500/20">
+              <div className="relative flex h-8 w-8 items-center justify-center">
                 {holidaySeason && (
                   <svg
                     viewBox="0 0 32 32"
-                    className="pointer-events-none absolute -top-3.5 -right-2.5 h-6 w-6 rotate-12 drop-shadow-sm"
+                    className="pointer-events-none absolute -top-3.5 -right-2.5 h-6 w-6 rotate-12 drop-shadow-sm z-10"
                     aria-hidden="true"
                   >
                     <path
@@ -162,7 +163,11 @@ export const App: React.FC = () => {
                     <circle cx="27" cy="17" r="3" fill="#f8fafc" />
                   </svg>
                 )}
-                T
+                <img
+                  src="/logo.png"
+                  alt="Tymio"
+                  className="h-8 w-8 rounded-xl object-cover shadow-md"
+                />
               </div>
               <div>
                 <h1 className="text-base font-bold tracking-tight text-slate-100 leading-none">
@@ -330,6 +335,16 @@ export const App: React.FC = () => {
             />
             {updateStatus ?? "Buscar actualizaciones"}
           </button>
+
+          <a
+            href="https://github.com/DwesAplicacionWeb/tymio"
+            target="_blank"
+            rel="noreferrer"
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] text-slate-500 hover:text-slate-300 transition"
+          >
+            <ExternalLink className="h-3 w-3" />
+            GitHub · v0.1.3
+          </a>
         </div>
       </aside>
 
