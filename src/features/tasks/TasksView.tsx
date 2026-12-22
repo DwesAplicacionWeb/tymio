@@ -8,10 +8,12 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
+  Pencil,
   Play,
   Plus,
   StickyNote,
   Trash2,
+  X,
 } from "lucide-react";
 import { useTymioStore } from "../../app/useTymioStore";
 import {
@@ -35,15 +37,15 @@ const SUBJECT_COLORS = [
 
 const PRIORITY_META: Record<number, { label: string; style: string }> = {
   3: {
-    label: "Alta",
+    label: "Prioridad: Alta",
     style: "bg-rose-500/15 text-rose-300 border-rose-500/30",
   },
   2: {
-    label: "Media",
+    label: "Prioridad: Media",
     style: "bg-amber-500/15 text-amber-300 border-amber-500/30",
   },
   1: {
-    label: "Baja",
+    label: "Prioridad: Baja",
     style: "bg-slate-800 text-slate-300 border-slate-700",
   },
 };
@@ -61,6 +63,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
     selectedSubjectFilter,
     setSelectedSubjectFilter,
     createSubject,
+    updateSubject,
     updateSubjectReview,
     deleteSubject,
     createSubjectReview,
@@ -76,6 +79,10 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
   const [newSubjectNextReview, setNewSubjectNextReview] = useState("");
   const [showSubjectForm, setShowSubjectForm] = useState(false);
 
+  const [editingSubjectId, setEditingSubjectId] = useState<string | null>(null);
+  const [editSubjectName, setEditSubjectName] = useState("");
+  const [editSubjectColor, setEditSubjectColor] = useState(SUBJECT_COLORS[0]);
+
   const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
   const [reviewNoteDrafts, setReviewNoteDrafts] = useState<Record<string, string>>({});
 
@@ -84,6 +91,13 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
   const [taskPriority, setTaskPriority] = useState<number>(2);
   const [taskDueDate, setTaskDueDate] = useState<string>("");
   const [taskEstPomodoros, setTaskEstPomodoros] = useState(2);
+
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTaskTitle, setEditTaskTitle] = useState("");
+  const [editTaskSubjectId, setEditTaskSubjectId] = useState("");
+  const [editTaskPriority, setEditTaskPriority] = useState(2);
+  const [editTaskDueDate, setEditTaskDueDate] = useState("");
+  const [editTaskEstPomodoros, setEditTaskEstPomodoros] = useState(1);
 
   const todayISO = getTodayDateISO();
   const orderedSubjects = sortSubjectsByNextReview(subjects);
@@ -219,6 +233,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
               );
               const isExpanded = Boolean(expandedSubjects[sub.id]);
               const noteDraft = reviewNoteDrafts[sub.id] ?? "";
+              const isEditingSub = editingSubjectId === sub.id;
 
               return (
                 <div
@@ -229,39 +244,102 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                       : "border-slate-800/90 bg-slate-900/60 hover:border-slate-700"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedSubjectFilter(active ? null : sub.id)
-                      }
-                      className="flex items-center gap-2 min-w-0 text-left"
+                  {isEditingSub ? (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!editSubjectName.trim()) return;
+                        await updateSubject({
+                          id: sub.id,
+                          name: editSubjectName.trim(),
+                          color: editSubjectColor,
+                        });
+                        setEditingSubjectId(null);
+                      }}
+                      className="flex flex-wrap items-center gap-2"
                     >
-                      <span
-                        className="h-3 w-3 shrink-0 rounded-full"
-                        style={{ backgroundColor: sub.color }}
+                      <input
+                        type="text"
+                        value={editSubjectName}
+                        onChange={(e) => setEditSubjectName(e.target.value)}
+                        className="flex-1 min-w-[140px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 focus:border-rose-500 focus:outline-none"
                       />
-                      <span className="truncate text-sm font-semibold text-slate-100">
-                        {sub.name}
-                      </span>
-                    </button>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${badgeStyles}`}
+                      <div className="flex items-center gap-1">
+                        {SUBJECT_COLORS.map((color) => (
+                          <button
+                            key={color}
+                            type="button"
+                            onClick={() => setEditSubjectColor(color)}
+                            className={`h-4 w-4 rounded-full border transition ${
+                              editSubjectColor === color
+                                ? "border-white scale-110"
+                                : "border-transparent opacity-70"
+                            }`}
+                            style={{ backgroundColor: color }}
+                          />
+                        ))}
+                      </div>
+                      <button
+                        type="submit"
+                        className="rounded-lg bg-rose-500 px-2 py-1 text-[11px] font-semibold text-white hover:bg-rose-600"
                       >
-                        {review.label}
-                      </span>
+                        Guardar
+                      </button>
                       <button
                         type="button"
-                        title="Eliminar asignatura"
-                        onClick={() => deleteSubject(sub.id)}
-                        className="hidden group-hover:inline-flex rounded-md p-1 text-slate-500 hover:text-rose-400"
+                        onClick={() => setEditingSubjectId(null)}
+                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-800"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <X className="h-3.5 w-3.5" />
                       </button>
+                    </form>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedSubjectFilter(active ? null : sub.id)
+                        }
+                        className="flex items-center gap-2 min-w-0 text-left"
+                      >
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-full"
+                          style={{ backgroundColor: sub.color }}
+                        />
+                        <span className="truncate text-sm font-semibold text-slate-100">
+                          {sub.name}
+                        </span>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${badgeStyles}`}
+                        >
+                          {review.label}
+                        </span>
+                        <button
+                          type="button"
+                          title="Editar asignatura"
+                          onClick={() => {
+                            setEditingSubjectId(sub.id);
+                            setEditSubjectName(sub.name);
+                            setEditSubjectColor(sub.color);
+                          }}
+                          className="hidden group-hover:inline-flex rounded-md p-1 text-slate-500 hover:text-sky-400"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Eliminar asignatura"
+                          onClick={() => deleteSubject(sub.id)}
+                          className="hidden group-hover:inline-flex rounded-md p-1 text-slate-500 hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                     <div className="flex items-center gap-3">
@@ -467,16 +545,19 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
           ))}
         </select>
 
-        <select
-          value={taskPriority}
-          onChange={(e) => setTaskPriority(Number(e.target.value))}
-          title="Prioridad"
-          className="rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-rose-500 focus:outline-none"
-        >
-          <option value={3}>Alta</option>
-          <option value={2}>Media</option>
-          <option value={1}>Baja</option>
-        </select>
+        <div className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2">
+          <span className="text-xs text-slate-400">Prioridad:</span>
+          <select
+            value={taskPriority}
+            onChange={(e) => setTaskPriority(Number(e.target.value))}
+            title="Prioridad de la tarea"
+            className="bg-transparent text-sm text-slate-200 focus:outline-none"
+          >
+            <option value={3} className="bg-slate-950">Alta</option>
+            <option value={2} className="bg-slate-950">Media</option>
+            <option value={1} className="bg-slate-950">Baja</option>
+          </select>
+        </div>
 
         <input
           type="date"
@@ -524,6 +605,89 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
             const urgent72h = !isDone && isTaskUrgent72h(task.dueDate);
             const effPriority = getEffectiveTaskPriority(task);
             const prioMeta = PRIORITY_META[effPriority] ?? PRIORITY_META[2];
+            const isEditingTask = editingTaskId === task.id;
+
+            if (isEditingTask) {
+              return (
+                <form
+                  key={task.id}
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!editTaskTitle.trim()) return;
+                    await updateTask({
+                      id: task.id,
+                      title: editTaskTitle.trim(),
+                      subjectId: editTaskSubjectId,
+                      priority: editTaskPriority,
+                      dueDate: editTaskDueDate,
+                      estPomodoros: editTaskEstPomodoros,
+                    });
+                    setEditingTaskId(null);
+                  }}
+                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-sky-500/50 bg-slate-900/90 p-3"
+                >
+                  <input
+                    type="text"
+                    value={editTaskTitle}
+                    onChange={(e) => setEditTaskTitle(e.target.value)}
+                    className="flex-1 min-w-[180px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
+                  />
+                  <select
+                    value={editTaskSubjectId}
+                    onChange={(e) => setEditTaskSubjectId(e.target.value)}
+                    className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+                  >
+                    <option value="">Sin asignatura</option>
+                    {orderedSubjects.map((sub) => (
+                      <option key={sub.id} value={sub.id}>
+                        {sub.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={editTaskPriority}
+                    onChange={(e) => setEditTaskPriority(Number(e.target.value))}
+                    className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+                  >
+                    <option value={3}>Prioridad: Alta</option>
+                    <option value={2}>Prioridad: Media</option>
+                    <option value={1}>Prioridad: Baja</option>
+                  </select>
+                  <input
+                    type="date"
+                    value={editTaskDueDate}
+                    onChange={(e) => setEditTaskDueDate(e.target.value)}
+                    className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+                  />
+                  <div className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5">
+                    <span className="text-[11px] text-slate-400">🍅</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={editTaskEstPomodoros}
+                      onChange={(e) =>
+                        setEditTaskEstPomodoros(Number(e.target.value))
+                      }
+                      className="w-9 bg-transparent text-xs text-slate-100 text-center focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+                  >
+                    Guardar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingTaskId(null)}
+                    className="rounded-xl px-2 py-1.5 text-xs text-slate-400 hover:bg-slate-800"
+                  >
+                    Cancelar
+                  </button>
+                </form>
+              );
+            }
 
             return (
               <div
@@ -609,12 +773,12 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                             priority: Number(e.target.value),
                           })
                         }
-                        title="Cambiar prioridad"
+                        title="Cambiar prioridad de la tarea"
                         className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-slate-300 focus:outline-none"
                       >
-                        <option value={3}>Alta</option>
-                        <option value={2}>Media</option>
-                        <option value={1}>Baja</option>
+                        <option value={3}>Prioridad: Alta</option>
+                        <option value={2}>Prioridad: Media</option>
+                        <option value={1}>Prioridad: Baja</option>
                       </select>
                       <button
                         type="button"
@@ -629,6 +793,21 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                       </button>
                     </>
                   )}
+                  <button
+                    type="button"
+                    title="Editar tarea"
+                    onClick={() => {
+                      setEditingTaskId(task.id);
+                      setEditTaskTitle(task.title);
+                      setEditTaskSubjectId(task.subjectId ?? "");
+                      setEditTaskPriority(task.priority);
+                      setEditTaskDueDate(task.dueDate ?? "");
+                      setEditTaskEstPomodoros(task.estPomodoros);
+                    }}
+                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-800 hover:text-sky-400"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => deleteTask(task.id)}

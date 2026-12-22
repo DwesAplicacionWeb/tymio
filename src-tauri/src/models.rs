@@ -24,6 +24,15 @@ pub struct CreateSubjectInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct UpdateSubjectInput {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub weekly_goal_min: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateSubjectReviewInput {
     pub id: String,
     pub last_reviewed_at: Option<String>,

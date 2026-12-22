@@ -106,6 +106,7 @@ pub fn run() {
             commands::delete_preset,
             commands::list_subjects,
             commands::create_subject,
+            commands::update_subject,
             commands::update_subject_review,
             commands::delete_subject,
             commands::list_tasks,

@@ -15,6 +15,7 @@ import type {
   Task,
   TimerSnapshot,
   TymioBackup,
+  UpdateSubjectInput,
   UpdateSubjectReviewInput,
   UpdateTaskInput,
 } from "../types";
@@ -387,6 +388,27 @@ export const tauriClient = {
     return invoke("create_subject", { input });
   },
 
+  async updateSubject(input: UpdateSubjectInput): Promise<Subject> {
+    if (!isTauriRuntime()) {
+      let updated: Subject | undefined;
+      mockSubjects = sortSubjectsByNextReview(
+        mockSubjects.map((s) => {
+          if (s.id !== input.id) return s;
+          updated = {
+            ...s,
+            name: input.name.trim(),
+            color: input.color,
+            weeklyGoalMin: input.weeklyGoalMin ?? s.weeklyGoalMin,
+          };
+          return updated;
+        }),
+      );
+      if (!updated) throw new Error("Subject not found");
+      return updated;
+    }
+    return invoke("update_subject", { input });
+  },
+
   async updateSubjectReview(input: UpdateSubjectReviewInput): Promise<Subject> {
     if (!isTauriRuntime()) {
       let updated: Subject | undefined;
@@ -447,13 +469,23 @@ export const tauriClient = {
         if (t.id !== input.id) return t;
         updated = {
           ...t,
-          subjectId: input.subjectId !== undefined ? input.subjectId : t.subjectId,
+          subjectId:
+            input.subjectId === ""
+              ? null
+              : input.subjectId !== undefined
+                ? input.subjectId
+                : t.subjectId,
           title: input.title ?? t.title,
           notes: input.notes ?? t.notes,
           priority: input.priority ?? t.priority,
           estPomodoros: input.estPomodoros ?? t.estPomodoros,
           status: input.status ?? t.status,
-          dueDate: input.dueDate !== undefined ? input.dueDate : t.dueDate,
+          dueDate:
+            input.dueDate === ""
+              ? null
+              : input.dueDate !== undefined
+                ? input.dueDate
+                : t.dueDate,
         };
         return updated;
       });

@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::models::{
     CreateDistractionInput, CreateSubjectInput, CreateSubjectReviewInput, CreateTaskInput,
     Distraction, PomodoroPreset, SavePresetInput, StudySession, Subject, SubjectReview, Task,
-    TymioBackup, UpdateSubjectReviewInput, UpdateTaskInput,
+    TymioBackup, UpdateSubjectInput, UpdateSubjectReviewInput, UpdateTaskInput,
 };
 
 pub struct Database {
@@ -357,6 +357,43 @@ impl Database {
         .map_err(|e| e.to_string())
     }
 
+    pub fn update_subject(&self, input: UpdateSubjectInput) -> Result<Subject, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE subjects SET
+                name = ?2,
+                color = ?3,
+                weekly_goal_min = COALESCE(?4, weekly_goal_min)
+             WHERE id = ?1",
+            params![
+                input.id,
+                input.name.trim(),
+                input.color,
+                input.weekly_goal_min.map(|m| m.max(0))
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        conn.query_row(
+            "SELECT id, name, color, weekly_goal_min, last_reviewed_at, next_review_at, archived, created_at
+             FROM subjects WHERE id = ?1",
+            params![input.id],
+            |r| {
+                Ok(Subject {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    color: r.get(2)?,
+                    weekly_goal_min: r.get(3)?,
+                    last_reviewed_at: r.get(4)?,
+                    next_review_at: r.get(5)?,
+                    archived: r.get::<_, i64>(6)? != 0,
+                    created_at: r.get(7)?,
+                })
+            },
+        )
+        .map_err(|e| e.to_string())
+    }
+
     pub fn delete_subject(&self, id: &str) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM subjects WHERE id = ?1", params![id])
@@ -515,30 +552,35 @@ impl Database {
     }
 
     pub fn update_task(&self, input: UpdateTaskInput) -> Result<Task, String> {
-        let due_date = input
+        let clear_subject = matches!(input.subject_id.as_deref(), Some(""));
+        let subject_id_val = input.subject_id.filter(|s| !s.is_empty());
+        let clear_due = matches!(input.due_date.as_deref(), Some(""));
+        let due_date_val = input
             .due_date
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE tasks SET
-                subject_id = COALESCE(?2, subject_id),
+                subject_id = CASE WHEN ?9 = 1 THEN NULL ELSE COALESCE(?2, subject_id) END,
                 title = COALESCE(?3, title),
                 notes = COALESCE(?4, notes),
                 priority = COALESCE(?5, priority),
                 est_pomodoros = COALESCE(?6, est_pomodoros),
                 status = COALESCE(?7, status),
-                due_date = COALESCE(?8, due_date)
+                due_date = CASE WHEN ?10 = 1 THEN NULL ELSE COALESCE(?8, due_date) END
              WHERE id = ?1",
             params![
                 input.id,
-                input.subject_id,
+                subject_id_val,
                 input.title,
                 input.notes,
                 input.priority,
                 input.est_pomodoros,
                 input.status,
-                due_date
+                due_date_val,
+                if clear_subject { 1 } else { 0 },
+                if clear_due { 1 } else { 0 }
             ],
         )
         .map_err(|e| e.to_string())?;

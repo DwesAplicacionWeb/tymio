@@ -20,6 +20,13 @@ export interface CreateSubjectInput {
   nextReviewAt?: string | null;
 }
 
+export interface UpdateSubjectInput {
+  id: string;
+  name: string;
+  color: string;
+  weeklyGoalMin?: number;
+}
+
 export interface UpdateSubjectReviewInput {
   id: string;
   lastReviewedAt: string | null;

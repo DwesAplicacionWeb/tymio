@@ -13,6 +13,7 @@ import type {
   Task,
   TimerSnapshot,
   TymioBackup,
+  UpdateSubjectInput,
   UpdateSubjectReviewInput,
   UpdateTaskInput,
 } from "../shared/types";
@@ -47,6 +48,7 @@ interface TymioStore {
 
   // Subjects CRUD
   createSubject: (input: CreateSubjectInput) => Promise<Subject>;
+  updateSubject: (input: UpdateSubjectInput) => Promise<Subject>;
   updateSubjectReview: (input: UpdateSubjectReviewInput) => Promise<Subject>;
   deleteSubject: (id: string) => Promise<void>;
 
@@ -182,6 +184,13 @@ export const useTymioStore = create<TymioStore>((set, get) => ({
     const subjects = await tauriClient.listSubjects();
     set({ subjects });
     return created;
+  },
+
+  updateSubject: async (input) => {
+    const updated = await tauriClient.updateSubject(input);
+    const subjects = await tauriClient.listSubjects();
+    set({ subjects });
+    return updated;
   },
 
   updateSubjectReview: async (input) => {

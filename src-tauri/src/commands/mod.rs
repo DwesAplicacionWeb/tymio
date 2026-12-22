@@ -7,7 +7,7 @@ use crate::engine::TimerEngine;
 use crate::models::{
     CreateDistractionInput, CreateSubjectInput, CreateSubjectReviewInput, CreateTaskInput,
     Distraction, PomodoroPreset, SavePresetInput, StudySession, Subject, SubjectReview, Task,
-    TimerSnapshot, TymioBackup, UpdateSubjectReviewInput, UpdateTaskInput,
+    TimerSnapshot, TymioBackup, UpdateSubjectInput, UpdateSubjectReviewInput, UpdateTaskInput,
 };
 
 pub struct AppState {
@@ -97,6 +97,14 @@ pub fn create_subject(
     input: CreateSubjectInput,
 ) -> Result<Subject, String> {
     state.db.create_subject(input)
+}
+
+#[tauri::command]
+pub fn update_subject(
+    state: State<'_, AppState>,
+    input: UpdateSubjectInput,
+) -> Result<Subject, String> {
+    state.db.update_subject(input)
 }
 
 #[tauri::command]

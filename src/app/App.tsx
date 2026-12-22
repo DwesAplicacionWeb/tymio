@@ -343,7 +343,7 @@ export const App: React.FC = () => {
             className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] text-slate-500 hover:text-slate-300 transition"
           >
             <ExternalLink className="h-3 w-3" />
-            GitHub · v0.1.3
+            GitHub · v0.1.4
           </a>
         </div>
       </aside>
