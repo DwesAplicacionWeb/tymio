@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDaysToDateISO,
+  calcDailyPomodoroStats,
   calcProgress,
   formatMinutesHuman,
   formatMMSS,
@@ -12,7 +13,7 @@ import {
   sortSubjectsByNextReview,
   sortTasksByPriorityAndDeadline,
 } from "../src/shared/utils/time";
-import type { Subject, Task } from "../src/shared/types";
+import type { StudySession, Subject, Task } from "../src/shared/types";
 
 describe("time utils", () => {
   it("formats seconds as MM:SS", () => {
@@ -96,6 +97,103 @@ describe("subject review scheduling", () => {
       label: "Sin fecha",
       diffDays: null,
     });
+    expect(getReviewStatus("0020-12-19", "2026-12-19")).toEqual({
+      kind: "unscheduled",
+      label: "Sin fecha",
+      diffDays: null,
+    });
+    expect(getReviewStatus("invalid", "2026-12-19")).toEqual({
+      kind: "unscheduled",
+      label: "Sin fecha",
+      diffDays: null,
+    });
+  });
+});
+
+describe("daily pomodoro stats with fractions", () => {
+  it("sums completed and partial focus sessions for today only", () => {
+    const todayLocal = new Date(2026, 11, 22, 14, 0, 0).toISOString();
+    const yesterdayLocal = new Date(2026, 11, 21, 14, 0, 0).toISOString();
+    const mkSession = (
+      id: string,
+      phase: StudySession["phase"],
+      status: StudySession["status"],
+      plannedSec: number,
+      actualSec: number,
+      endedAt: string,
+    ): StudySession => ({
+      id,
+      taskId: null,
+      subjectId: null,
+      presetId: "preset-classic",
+      phase,
+      startedAt: endedAt,
+      endedAt,
+      plannedSec,
+      actualSec,
+      status,
+    });
+
+    const stats = calcDailyPomodoroStats(
+      [
+        mkSession("1", "focus", "completed", 1500, 1500, todayLocal), // +1.0 (25m)
+        mkSession("2", "focus", "abandoned", 1500, 750, todayLocal), // +0.5 (12.5m)
+        mkSession("3", "short_break", "completed", 300, 300, todayLocal), // ignored
+        mkSession("4", "focus", "completed", 1500, 1500, yesterdayLocal), // ignored
+      ],
+      "2026-12-22",
+    );
+
+    expect(stats.pomodoros).toBe(1.5);
+    expect(stats.formattedPomodoros).toBe("1.5");
+    expect(stats.focusMinutes).toBe(38);
+  });
+
+  it("formats whole numbers without decimals", () => {
+    const todayLocal = new Date(2026, 11, 22, 14, 0, 0).toISOString();
+    const stats = calcDailyPomodoroStats(
+      [
+        {
+          id: "1",
+          taskId: null,
+          subjectId: null,
+          presetId: "preset-classic",
+          phase: "focus",
+          startedAt: todayLocal,
+          endedAt: todayLocal,
+          plannedSec: 1500,
+          actualSec: 1500,
+          status: "completed",
+        },
+        {
+          id: "2",
+          taskId: null,
+          subjectId: null,
+          presetId: "preset-classic",
+          phase: "focus",
+          startedAt: todayLocal,
+          endedAt: todayLocal,
+          plannedSec: 1500,
+          actualSec: 750,
+          status: "abandoned",
+        },
+        {
+          id: "3",
+          taskId: null,
+          subjectId: null,
+          presetId: "preset-classic",
+          phase: "focus",
+          startedAt: todayLocal,
+          endedAt: todayLocal,
+          plannedSec: 1500,
+          actualSec: 750,
+          status: "abandoned",
+        },
+      ],
+      "2026-12-22",
+    );
+    expect(stats.pomodoros).toBe(2);
+    expect(stats.formattedPomodoros).toBe("2");
   });
 });
 
@@ -117,6 +215,7 @@ describe("task priority and 72h deadline promotion", () => {
       donePomodoros: 0,
       status,
       dueDate,
+      isReview: false,
       createdAt: "2026-12-19T10:00:00Z",
     });
 

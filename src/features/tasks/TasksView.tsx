@@ -25,6 +25,7 @@ import {
   sortSubjectsByNextReview,
   sortTasksByPriorityAndDeadline,
 } from "../../shared/utils/time";
+import { DateInput } from "../../shared/components/DateInput";
 
 const SUBJECT_COLORS = [
   "#f43f5e",
@@ -85,12 +86,14 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
 
   const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
   const [reviewNoteDrafts, setReviewNoteDrafts] = useState<Record<string, string>>({});
+  const [reviewDateDrafts, setReviewDateDrafts] = useState<Record<string, string>>({});
 
   const [taskTitle, setTaskTitle] = useState("");
   const [taskSubjectId, setTaskSubjectId] = useState<string>("");
   const [taskPriority, setTaskPriority] = useState<number>(2);
   const [taskDueDate, setTaskDueDate] = useState<string>("");
   const [taskEstPomodoros, setTaskEstPomodoros] = useState(2);
+  const [taskIsReview, setTaskIsReview] = useState(false);
 
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editTaskTitle, setEditTaskTitle] = useState("");
@@ -98,6 +101,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
   const [editTaskPriority, setEditTaskPriority] = useState(2);
   const [editTaskDueDate, setEditTaskDueDate] = useState("");
   const [editTaskEstPomodoros, setEditTaskEstPomodoros] = useState(1);
+  const [editTaskIsReview, setEditTaskIsReview] = useState(false);
 
   const todayISO = getTodayDateISO();
   const orderedSubjects = sortSubjectsByNextReview(subjects);
@@ -119,17 +123,20 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskTitle.trim()) return;
+    const effectiveSubjectId = taskSubjectId || selectedSubjectFilter || null;
     await createTask({
       title: taskTitle.trim(),
-      subjectId: taskSubjectId || selectedSubjectFilter || null,
+      subjectId: effectiveSubjectId,
       estPomodoros: taskEstPomodoros,
       priority: taskPriority,
       dueDate: taskDueDate || null,
+      isReview: taskIsReview && Boolean(effectiveSubjectId),
     });
     setTaskTitle("");
     setTaskDueDate("");
     setTaskPriority(2);
     setTaskEstPomodoros(2);
+    setTaskIsReview(false);
   };
 
   const filteredTasks = sortTasksByPriorityAndDeadline(
@@ -184,11 +191,11 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
             />
             <div className="flex items-center gap-1.5">
               <span className="text-xs text-slate-400">Próx. repaso:</span>
-              <input
-                type="date"
+              <DateInput
                 value={newSubjectNextReview}
-                onChange={(e) => setNewSubjectNextReview(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 focus:border-rose-500 focus:outline-none"
+                onChange={setNewSubjectNextReview}
+                title="Fecha de próximo repaso"
+                compact
               />
             </div>
             <div className="flex items-center gap-1.5">
@@ -233,6 +240,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
               );
               const isExpanded = Boolean(expandedSubjects[sub.id]);
               const noteDraft = reviewNoteDrafts[sub.id] ?? "";
+              const reviewDateDraft = reviewDateDrafts[sub.id] ?? todayISO;
               const isEditingSub = editingSubjectId === sub.id;
 
               return (
@@ -342,42 +350,55 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
                       <label className="inline-flex items-center gap-1">
                         <span>Último:</span>
-                        <input
-                          type="date"
+                        <DateInput
                           value={sub.lastReviewedAt ?? ""}
-                          onChange={(e) =>
-                            updateSubjectReview({
+                          onChange={(val) =>
+                            void updateSubjectReview({
                               id: sub.id,
-                              lastReviewedAt: e.target.value || null,
+                              lastReviewedAt: val || null,
                               nextReviewAt: sub.nextReviewAt,
                             })
                           }
-                          className="rounded border border-slate-800 bg-slate-950 px-1.5 py-0.5 text-[11px] text-slate-200 focus:border-rose-500 focus:outline-none"
+                          title="Fecha del último repaso"
+                          compact
                         />
                       </label>
 
                       <label className="inline-flex items-center gap-1">
-                        <Calendar className="h-3 w-3 text-slate-500" />
                         <span>Próx.:</span>
-                        <input
-                          type="date"
+                        <DateInput
                           value={sub.nextReviewAt ?? ""}
-                          onChange={(e) =>
-                            updateSubjectReview({
+                          onChange={(val) =>
+                            void updateSubjectReview({
                               id: sub.id,
                               lastReviewedAt: sub.lastReviewedAt,
-                              nextReviewAt: e.target.value || null,
+                              nextReviewAt: val || null,
                             })
                           }
-                          className="rounded border border-slate-800 bg-slate-950 px-1.5 py-0.5 text-[11px] text-slate-200 focus:border-rose-500 focus:outline-none"
+                          title="Fecha del próximo repaso"
+                          compact
                         />
                       </label>
                     </div>
 
                     <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        title="Preparar tarea de repaso para esta asignatura"
+                        onClick={() => {
+                          setTaskTitle(`Repasar ${sub.name}`);
+                          setTaskSubjectId(sub.id);
+                          setTaskDueDate(sub.nextReviewAt ?? "");
+                          setTaskIsReview(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[11px] font-medium text-sky-300 hover:bg-sky-500/25"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Repaso
+                      </button>
                       <button
                         type="button"
                         title="Marcar repaso hoy"
@@ -450,14 +471,26 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                             if (!noteDraft.trim()) return;
                             await createSubjectReview({
                               subjectId: sub.id,
-                              reviewedAt: todayISO,
+                              reviewedAt: reviewDateDraft || todayISO,
                               note: noteDraft.trim(),
                               nextReviewAt: sub.nextReviewAt,
                             });
                             setReviewNoteDrafts((d) => ({ ...d, [sub.id]: "" }));
+                            setReviewDateDrafts((d) => ({ ...d, [sub.id]: todayISO }));
                           }}
-                          className="flex gap-1.5"
+                          className="flex flex-wrap gap-1.5"
                         >
+                          <DateInput
+                            value={reviewDateDraft}
+                            onChange={(val) =>
+                              setReviewDateDrafts((d) => ({
+                                ...d,
+                                [sub.id]: val || todayISO,
+                              }))
+                            }
+                            title="Fecha del repaso"
+                            compact
+                          />
                           <input
                             type="text"
                             placeholder="Anotación del repaso (ej: Temas 1-3)..."
@@ -468,7 +501,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                                 [sub.id]: e.target.value,
                               }))
                             }
-                            className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 focus:border-rose-500 focus:outline-none"
+                            className="flex-1 min-w-[140px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 focus:border-rose-500 focus:outline-none"
                           />
                           <button
                             type="submit"
@@ -559,12 +592,11 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
           </select>
         </div>
 
-        <input
-          type="date"
-          title="Fecha límite (opcional)"
+        <DateInput
           value={taskDueDate}
-          onChange={(e) => setTaskDueDate(e.target.value)}
-          className="rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-rose-500 focus:outline-none"
+          onChange={setTaskDueDate}
+          title="Fecha límite (opcional)"
+          className="rounded-xl py-2"
         />
 
         <div className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950 px-3 py-2">
@@ -578,6 +610,18 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
             className="w-10 bg-transparent text-sm text-slate-100 focus:outline-none text-center"
           />
         </div>
+
+        {(taskSubjectId || selectedSubjectFilter) && (
+          <label className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={taskIsReview}
+              onChange={(e) => setTaskIsReview(e.target.checked)}
+              className="h-3.5 w-3.5 accent-sky-400"
+            />
+            Es repaso
+          </label>
+        )}
 
         <button
           type="submit"
@@ -621,6 +665,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                       priority: editTaskPriority,
                       dueDate: editTaskDueDate,
                       estPomodoros: editTaskEstPomodoros,
+                      isReview: editTaskIsReview && Boolean(editTaskSubjectId),
                     });
                     setEditingTaskId(null);
                   }}
@@ -653,11 +698,12 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                     <option value={2}>Prioridad: Media</option>
                     <option value={1}>Prioridad: Baja</option>
                   </select>
-                  <input
-                    type="date"
+                  <DateInput
                     value={editTaskDueDate}
-                    onChange={(e) => setEditTaskDueDate(e.target.value)}
-                    className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+                    onChange={setEditTaskDueDate}
+                    title="Fecha límite (opcional)"
+                    className="rounded-xl"
+                    compact
                   />
                   <div className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5">
                     <span className="text-[11px] text-slate-400">🍅</span>
@@ -672,6 +718,17 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                       className="w-9 bg-transparent text-xs text-slate-100 text-center focus:outline-none"
                     />
                   </div>
+                  {editTaskSubjectId && (
+                    <label className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-medium text-sky-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editTaskIsReview}
+                        onChange={(e) => setEditTaskIsReview(e.target.checked)}
+                        className="h-3 w-3 accent-sky-400"
+                      />
+                      Repaso
+                    </label>
+                  )}
                   <button
                     type="submit"
                     className="rounded-xl bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
@@ -727,6 +784,11 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                       >
                         {task.title}
                       </p>
+                      {task.isReview && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-medium text-sky-300 shrink-0">
+                          Repaso
+                        </span>
+                      )}
                       {urgent72h && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 border border-rose-500/40 px-2 py-0.5 text-[10px] font-semibold text-rose-300 shrink-0">
                           <AlertTriangle className="h-3 w-3" />
@@ -803,6 +865,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                       setEditTaskPriority(task.priority);
                       setEditTaskDueDate(task.dueDate ?? "");
                       setEditTaskEstPomodoros(task.estPomodoros);
+                      setEditTaskIsReview(task.isReview);
                     }}
                     className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-800 hover:text-sky-400"
                   >

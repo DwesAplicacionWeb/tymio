@@ -8,6 +8,7 @@ import type {
   Distraction,
   PhaseCompletedEvent,
   PomodoroPreset,
+  ReviewCompletedEvent,
   SavePresetInput,
   StudySession,
   Subject,
@@ -19,7 +20,7 @@ import type {
   UpdateSubjectReviewInput,
   UpdateTaskInput,
 } from "../types";
-import { sortSubjectsByNextReview } from "../utils/time";
+import { getTodayDateISO, sortSubjectsByNextReview } from "../utils/time";
 
 export function isTauriRuntime(): boolean {
   return (
@@ -74,6 +75,8 @@ let mockDistractions: Distraction[] = [];
 // Motor web en memoria para previsualización sin Tauri (con sincronización entre pestañas)
 const mockTickListeners = new Set<(snap: TimerSnapshot) => void>();
 const mockCompleteListeners = new Set<(evt: PhaseCompletedEvent) => void>();
+const mockSessionRecordedListeners = new Set<() => void>();
+const mockReviewCompletedListeners = new Set<(evt: ReviewCompletedEvent) => void>();
 let mockTickerId: number | null = null;
 let mockLastTickMs = 0;
 let mockElapsedMs = 0;
@@ -90,18 +93,51 @@ if (webChannel) {
     const msg = event.data as
       | { type: "tick"; payload: TimerSnapshot }
       | { type: "complete"; payload: PhaseCompletedEvent }
-      | { type: "command"; action: "start" | "pause" | "skip" };
+      | { type: "session-recorded" }
+      | { type: "review-completed"; payload: ReviewCompletedEvent }
+      | { type: "command"; action: "start" | "pause" | "skip" | "reset" };
     if (msg?.type === "tick") {
       mockSnapshot = msg.payload;
       mockTickListeners.forEach((cb) => cb({ ...mockSnapshot }));
     } else if (msg?.type === "complete") {
       mockCompleteListeners.forEach((cb) => cb(msg.payload));
+    } else if (msg?.type === "session-recorded") {
+      mockSessionRecordedListeners.forEach((cb) => cb());
+    } else if (msg?.type === "review-completed") {
+      mockReviewCompletedListeners.forEach((cb) => cb(msg.payload));
     } else if (msg?.type === "command" && typeof window !== "undefined" && !window.opener) {
       if (msg.action === "start") void tauriClient.timerStart();
       if (msg.action === "pause") void tauriClient.timerPause();
       if (msg.action === "skip") void tauriClient.timerSkip();
+      if (msg.action === "reset") void tauriClient.timerReset();
     }
   };
+}
+
+function recordMockPartialFocusIfNeeded() {
+  if (mockSnapshot.status === "idle" || mockSnapshot.phase !== "focus") return;
+  const elapsedMs =
+    mockSnapshot.status === "running"
+      ? mockElapsedMs + (Date.now() - mockLastTickMs)
+      : mockElapsedMs;
+  const actualSec = Math.floor(elapsedMs / 1000);
+  if (actualSec < 120) return;
+
+  const nowIso = new Date().toISOString();
+  mockSessions.unshift({
+    id: crypto.randomUUID(),
+    taskId: mockSnapshot.activeTaskId,
+    subjectId: null,
+    presetId: mockSnapshot.activePresetId,
+    phase: "focus",
+    startedAt: mockSessionStartedAt ?? nowIso,
+    endedAt: nowIso,
+    plannedSec: mockSnapshot.totalSec,
+    actualSec,
+    status: "abandoned",
+  });
+  mockSessionRecordedListeners.forEach((cb) => cb());
+  webChannel?.postMessage({ type: "session-recorded" });
 }
 
 function emitMockTick(broadcast = true) {
@@ -137,13 +173,47 @@ function startMockTicker() {
         mockPresets[0];
       const nowIso = new Date().toISOString();
 
+      let completedReview: ReviewCompletedEvent | null = null;
       if (completedPhase === "focus") {
         if (mockSnapshot.activeTaskId) {
-          mockTasks = mockTasks.map((t) =>
-            t.id === mockSnapshot.activeTaskId
-              ? { ...t, donePomodoros: t.donePomodoros + 1 }
-              : t,
-          );
+          mockTasks = mockTasks.map((t) => {
+            if (t.id !== mockSnapshot.activeTaskId) return t;
+            const nextDone = t.donePomodoros + 1;
+            const shouldComplete = t.status !== "done" && nextDone >= t.estPomodoros;
+            if (shouldComplete && t.isReview && t.subjectId) {
+              const today = getTodayDateISO();
+              const note = `${t.title} (${nextDone}/${t.estPomodoros} 🍅)`;
+              const exists = mockSubjectReviews.some(
+                (r) =>
+                  r.subjectId === t.subjectId &&
+                  r.reviewedAt === today &&
+                  r.note === note,
+              );
+              if (!exists) {
+                mockSubjectReviews = [
+                  {
+                    id: crypto.randomUUID(),
+                    subjectId: t.subjectId,
+                    reviewedAt: today,
+                    note,
+                    createdAt: new Date().toISOString(),
+                  },
+                  ...mockSubjectReviews,
+                ];
+              }
+              mockSubjects = sortSubjectsByNextReview(
+                mockSubjects.map((s) =>
+                  s.id === t.subjectId ? { ...s, lastReviewedAt: today } : s,
+                ),
+              );
+              completedReview = { subjectId: t.subjectId, taskTitle: t.title };
+            }
+            return {
+              ...t,
+              donePomodoros: nextDone,
+              status: shouldComplete ? "done" : t.status,
+            };
+          });
         }
         mockSnapshot.completedFocusCycles += 1;
       }
@@ -197,6 +267,13 @@ function startMockTicker() {
       };
       mockCompleteListeners.forEach((cb) => cb(evt));
       webChannel?.postMessage({ type: "complete", payload: evt });
+      if (completedReview) {
+        mockReviewCompletedListeners.forEach((cb) => cb(completedReview!));
+        webChannel?.postMessage({
+          type: "review-completed",
+          payload: completedReview,
+        });
+      }
       return;
     }
 
@@ -250,6 +327,11 @@ export const tauriClient = {
 
   async timerReset(): Promise<TimerSnapshot> {
     if (!isTauriRuntime()) {
+      if (window.opener) {
+        webChannel?.postMessage({ type: "command", action: "reset" });
+        return { ...mockSnapshot };
+      }
+      recordMockPartialFocusIfNeeded();
       stopMockTicker();
       mockElapsedMs = 0;
       mockSessionStartedAt = null;
@@ -270,6 +352,7 @@ export const tauriClient = {
         webChannel?.postMessage({ type: "command", action: "skip" });
         return { ...mockSnapshot };
       }
+      recordMockPartialFocusIfNeeded();
       stopMockTicker();
       mockElapsedMs = 0;
       mockSessionStartedAt = null;
@@ -302,6 +385,7 @@ export const tauriClient = {
 
   async timerSelectPreset(presetId: string): Promise<TimerSnapshot> {
     if (!isTauriRuntime()) {
+      recordMockPartialFocusIfNeeded();
       stopMockTicker();
       mockElapsedMs = 0;
       mockSessionStartedAt = null;
@@ -337,6 +421,7 @@ export const tauriClient = {
 
   async savePreset(input: SavePresetInput): Promise<PomodoroPreset> {
     if (!isTauriRuntime()) {
+      const existing = input.id ? mockPresets.find((p) => p.id === input.id) : undefined;
       const created: PomodoroPreset = {
         id: input.id ?? crypto.randomUUID(),
         name: input.name,
@@ -346,7 +431,7 @@ export const tauriClient = {
         cyclesBeforeLong: input.cyclesBeforeLong,
         autoStartBreak: input.autoStartBreak,
         autoStartFocus: input.autoStartFocus,
-        isDefault: false,
+        isDefault: existing?.isDefault ?? false,
       };
       const idx = mockPresets.findIndex((p) => p.id === created.id);
       if (idx >= 0) mockPresets[idx] = created;
@@ -454,6 +539,7 @@ export const tauriClient = {
         donePomodoros: 0,
         status: "todo",
         dueDate: input.dueDate ?? null,
+        isReview: Boolean(input.isReview && input.subjectId),
         createdAt: new Date().toISOString(),
       };
       mockTasks = [t, ...mockTasks];
@@ -486,6 +572,12 @@ export const tauriClient = {
               : input.dueDate !== undefined
                 ? input.dueDate
                 : t.dueDate,
+          isReview:
+            input.subjectId === ""
+              ? false
+              : input.isReview !== undefined
+                ? input.isReview
+                : t.isReview,
         };
         return updated;
       });
@@ -526,6 +618,30 @@ export const tauriClient = {
       };
     }
     return listen<PhaseCompletedEvent>("timer:phase-completed", (e) => cb(e.payload));
+  },
+
+  async onSessionRecorded(cb: () => void): Promise<UnlistenFn> {
+    if (!isTauriRuntime()) {
+      mockSessionRecordedListeners.add(cb);
+      return () => {
+        mockSessionRecordedListeners.delete(cb);
+      };
+    }
+    return listen("timer:session-recorded", () => cb());
+  },
+
+  async onReviewCompleted(
+    cb: (evt: ReviewCompletedEvent) => void,
+  ): Promise<UnlistenFn> {
+    if (!isTauriRuntime()) {
+      mockReviewCompletedListeners.add(cb);
+      return () => {
+        mockReviewCompletedListeners.delete(cb);
+      };
+    }
+    return listen<ReviewCompletedEvent>("timer:review-completed", (e) =>
+      cb(e.payload),
+    );
   },
 
   async onOpenParkingLot(cb: () => void): Promise<UnlistenFn> {
@@ -584,7 +700,7 @@ export const tauriClient = {
       const popup = window.open(
         "/widget.html",
         "tymio-widget",
-        "width=320,height=115,menubar=no,toolbar=no,location=no,status=no",
+        "width=360,height=115,menubar=no,toolbar=no,location=no,status=no",
       );
       if (popup) {
         mockWidgetPopup = popup;

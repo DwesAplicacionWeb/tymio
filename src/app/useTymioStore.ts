@@ -1,11 +1,13 @@
 import { create } from "zustand";
 import { tauriClient } from "../shared/api/tauriClient";
+import { getTodayDateISO } from "../shared/utils/time";
 import type {
   CreateSubjectInput,
   CreateSubjectReviewInput,
   CreateTaskInput,
   Distraction,
   PomodoroPreset,
+  ReviewCompletedEvent,
   SavePresetInput,
   StudySession,
   Subject,
@@ -28,11 +30,13 @@ interface TymioStore {
   sessions: StudySession[];
   distractions: Distraction[];
   selectedSubjectFilter: string | null;
+  pendingReviewPrompt: ReviewCompletedEvent | null;
 
   init: () => Promise<void>;
   refreshData: () => Promise<void>;
   setSnapshot: (snapshot: TimerSnapshot) => void;
   setSelectedSubjectFilter: (subjectId: string | null) => void;
+  setPendingReviewPrompt: (evt: ReviewCompletedEvent | null) => void;
 
   // Timer actions
   startTimer: () => Promise<void>;
@@ -92,6 +96,7 @@ export const useTymioStore = create<TymioStore>((set, get) => ({
   sessions: [],
   distractions: [],
   selectedSubjectFilter: null,
+  pendingReviewPrompt: null,
 
   init: async () => {
     const [
@@ -124,16 +129,20 @@ export const useTymioStore = create<TymioStore>((set, get) => ({
   },
 
   refreshData: async () => {
-    const [tasks, sessions] = await Promise.all([
+    const [subjects, subjectReviews, tasks, sessions] = await Promise.all([
+      tauriClient.listSubjects(),
+      tauriClient.listSubjectReviews(),
       tauriClient.listTasks(),
       tauriClient.listRecentSessions(50),
     ]);
-    set({ tasks, sessions });
+    set({ subjects, subjectReviews, tasks, sessions });
   },
 
   setSnapshot: (snapshot) => set({ snapshot }),
 
   setSelectedSubjectFilter: (subjectId) => set({ selectedSubjectFilter: subjectId }),
+
+  setPendingReviewPrompt: (evt) => set({ pendingReviewPrompt: evt }),
 
   startTimer: async () => {
     const snapshot = await tauriClient.timerStart();
@@ -222,7 +231,44 @@ export const useTymioStore = create<TymioStore>((set, get) => ({
   },
 
   updateTask: async (input) => {
+    const previous = get().tasks.find((t) => t.id === input.id);
     const updated = await tauriClient.updateTask(input);
+
+    const becameDone =
+      previous?.status !== "done" && updated.status === "done";
+    if (becameDone && updated.isReview && updated.subjectId) {
+      const todayISO = getTodayDateISO();
+      const note = `${updated.title} (${updated.donePomodoros}/${updated.estPomodoros} 🍅)`;
+      const alreadyExists = get().subjectReviews.some(
+        (r) =>
+          r.subjectId === updated.subjectId &&
+          r.reviewedAt === todayISO &&
+          r.note === note,
+      );
+      if (!alreadyExists) {
+        await tauriClient.createSubjectReview({
+          subjectId: updated.subjectId,
+          reviewedAt: todayISO,
+          note,
+        });
+      }
+      const [subjects, subjectReviews, tasks] = await Promise.all([
+        tauriClient.listSubjects(),
+        tauriClient.listSubjectReviews(),
+        tauriClient.listTasks(),
+      ]);
+      set({
+        subjects,
+        subjectReviews,
+        tasks,
+        pendingReviewPrompt: {
+          subjectId: updated.subjectId,
+          taskTitle: updated.title,
+        },
+      });
+      return updated;
+    }
+
     const tasks = await tauriClient.listTasks();
     set({ tasks });
     return updated;

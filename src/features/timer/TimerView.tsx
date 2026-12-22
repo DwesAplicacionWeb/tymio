@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   Pause,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 import { useTymioStore } from "../../app/useTymioStore";
 import { calcProgress, formatMMSS, phaseLabel } from "../../shared/utils/time";
+import type { PomodoroPreset } from "../../shared/types";
 import { PresetModal } from "./PresetModal";
 
 const RING_RADIUS = 126;
@@ -32,6 +34,7 @@ export const TimerView: React.FC = () => {
   } = useTymioStore();
 
   const [showPresetModal, setShowPresetModal] = useState(false);
+  const [editingPreset, setEditingPreset] = useState<PomodoroPreset | null>(null);
 
   const progress = calcProgress(snapshot.remainingSec, snapshot.totalSec);
   const strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
@@ -79,12 +82,23 @@ export const TimerView: React.FC = () => {
               >
                 {preset.name}
               </button>
+              <button
+                type="button"
+                title="Editar preset"
+                onClick={() => {
+                  setEditingPreset(preset);
+                  setShowPresetModal(true);
+                }}
+                className="ml-1 hidden group-hover:inline-flex rounded-md p-1 text-slate-500 hover:text-sky-400"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
               {!preset.isDefault && (
                 <button
                   type="button"
                   title="Eliminar preset"
                   onClick={() => deletePreset(preset.id)}
-                  className="ml-1 hidden group-hover:inline-flex rounded-md p-1 text-slate-500 hover:text-rose-400"
+                  className="hidden group-hover:inline-flex rounded-md p-1 text-slate-500 hover:text-rose-400"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -225,7 +239,11 @@ export const TimerView: React.FC = () => {
 
       {showPresetModal && (
         <PresetModal
-          onClose={() => setShowPresetModal(false)}
+          initial={editingPreset}
+          onClose={() => {
+            setShowPresetModal(false);
+            setEditingPreset(null);
+          }}
           onSave={async (input) => {
             const saved = await savePreset(input);
             await selectPreset(saved.id);

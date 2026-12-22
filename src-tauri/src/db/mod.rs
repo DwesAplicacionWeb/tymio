@@ -57,6 +57,7 @@ impl Database {
                 done_pomodoros INTEGER NOT NULL DEFAULT 0,
                 status TEXT NOT NULL DEFAULT 'todo',
                 due_date TEXT,
+                is_review INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
 
@@ -106,6 +107,7 @@ impl Database {
         Self::ensure_column(&conn, "subjects", "last_reviewed_at", "TEXT")?;
         Self::ensure_column(&conn, "subjects", "next_review_at", "TEXT")?;
         Self::ensure_column(&conn, "tasks", "due_date", "TEXT")?;
+        Self::ensure_column(&conn, "tasks", "is_review", "INTEGER NOT NULL DEFAULT 0")?;
         Ok(())
     }
 
@@ -488,7 +490,7 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, subject_id, title, notes, priority, est_pomodoros, done_pomodoros, status, due_date, created_at
+                "SELECT id, subject_id, title, notes, priority, est_pomodoros, done_pomodoros, status, due_date, is_review, created_at
                  FROM tasks
                  ORDER BY CASE status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END, priority DESC, created_at DESC",
             )
@@ -506,7 +508,8 @@ impl Database {
                     done_pomodoros: r.get(6)?,
                     status: r.get(7)?,
                     due_date: r.get(8)?,
-                    created_at: r.get(9)?,
+                    is_review: r.get::<_, i64>(9)? != 0,
+                    created_at: r.get(10)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -519,6 +522,7 @@ impl Database {
             .due_date
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let is_review = input.is_review.unwrap_or(false) && input.subject_id.is_some();
         let task = Task {
             id: Uuid::new_v4().to_string(),
             subject_id: input.subject_id,
@@ -529,12 +533,13 @@ impl Database {
             done_pomodoros: 0,
             status: "todo".to_string(),
             due_date,
+            is_review,
             created_at: Utc::now().to_rfc3339(),
         };
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "INSERT INTO tasks (id, subject_id, title, notes, priority, est_pomodoros, done_pomodoros, status, due_date, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9)",
+            "INSERT INTO tasks (id, subject_id, title, notes, priority, est_pomodoros, done_pomodoros, status, due_date, is_review, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10)",
             params![
                 task.id,
                 task.subject_id,
@@ -544,6 +549,7 @@ impl Database {
                 task.est_pomodoros,
                 task.status,
                 task.due_date,
+                if task.is_review { 1 } else { 0 },
                 task.created_at
             ],
         )
@@ -559,6 +565,7 @@ impl Database {
             .due_date
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let is_review_val = input.is_review.map(|b| if b { 1i64 } else { 0i64 });
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE tasks SET
@@ -568,7 +575,8 @@ impl Database {
                 priority = COALESCE(?5, priority),
                 est_pomodoros = COALESCE(?6, est_pomodoros),
                 status = COALESCE(?7, status),
-                due_date = CASE WHEN ?10 = 1 THEN NULL ELSE COALESCE(?8, due_date) END
+                due_date = CASE WHEN ?10 = 1 THEN NULL ELSE COALESCE(?8, due_date) END,
+                is_review = CASE WHEN ?9 = 1 THEN 0 ELSE COALESCE(?11, is_review) END
              WHERE id = ?1",
             params![
                 input.id,
@@ -580,13 +588,14 @@ impl Database {
                 input.status,
                 due_date_val,
                 if clear_subject { 1 } else { 0 },
-                if clear_due { 1 } else { 0 }
+                if clear_due { 1 } else { 0 },
+                is_review_val
             ],
         )
         .map_err(|e| e.to_string())?;
 
         conn.query_row(
-            "SELECT id, subject_id, title, notes, priority, est_pomodoros, done_pomodoros, status, due_date, created_at
+            "SELECT id, subject_id, title, notes, priority, est_pomodoros, done_pomodoros, status, due_date, is_review, created_at
              FROM tasks WHERE id = ?1",
             params![input.id],
             |r| {
@@ -600,7 +609,8 @@ impl Database {
                     done_pomodoros: r.get(6)?,
                     status: r.get(7)?,
                     due_date: r.get(8)?,
-                    created_at: r.get(9)?,
+                    is_review: r.get::<_, i64>(9)? != 0,
+                    created_at: r.get(10)?,
                 })
             },
         )
@@ -614,7 +624,10 @@ impl Database {
         Ok(())
     }
 
-    pub fn increment_task_pomodoro(&self, task_id: &str) -> Result<Option<String>, String> {
+    pub fn increment_task_pomodoro(
+        &self,
+        task_id: &str,
+    ) -> Result<(Option<String>, Option<(String, String)>), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE tasks SET done_pomodoros = done_pomodoros + 1 WHERE id = ?1",
@@ -622,14 +635,65 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
 
-        conn.query_row(
-            "SELECT subject_id FROM tasks WHERE id = ?1",
-            params![task_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(|e| e.to_string())
-        .map(|opt| opt.flatten())
+        let row: Option<(Option<String>, String, i64, i64, String, bool)> = conn
+            .query_row(
+                "SELECT subject_id, title, est_pomodoros, done_pomodoros, status, is_review
+                 FROM tasks WHERE id = ?1",
+                params![task_id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get::<_, i64>(5)? != 0,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+
+        let Some((subject_id, title, est, done, status, is_review)) = row else {
+            return Ok((None, None));
+        };
+
+        let mut completed_review: Option<(String, String)> = None;
+        if status != "done" && done >= est {
+            conn.execute(
+                "UPDATE tasks SET status = 'done' WHERE id = ?1",
+                params![task_id],
+            )
+            .map_err(|e| e.to_string())?;
+
+            if is_review {
+                if let Some(ref sid) = subject_id {
+                    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+                    let note = format!("{title} ({done}/{est} 🍅)");
+                    let exists: i64 = conn
+                        .query_row(
+                            "SELECT COUNT(*) FROM subject_reviews WHERE subject_id = ?1 AND reviewed_at = ?2 AND note = ?3",
+                            params![sid, today, note],
+                            |r| r.get(0),
+                        )
+                        .unwrap_or(0);
+                    if exists == 0 {
+                        let _ = conn.execute(
+                            "INSERT INTO subject_reviews (id, subject_id, reviewed_at, note, created_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5)",
+                            params![Uuid::new_v4().to_string(), sid, today, note, Utc::now().to_rfc3339()],
+                        );
+                    }
+                    let _ = conn.execute(
+                        "UPDATE subjects SET last_reviewed_at = ?2 WHERE id = ?1",
+                        params![sid, today],
+                    );
+                    completed_review = Some((sid.clone(), title));
+                }
+            }
+        }
+
+        Ok((subject_id, completed_review))
     }
 
     pub fn get_task_subject_id(&self, task_id: &str) -> Result<Option<String>, String> {
@@ -835,8 +899,8 @@ impl Database {
 
         for t in backup.tasks {
             tx.execute(
-                "INSERT OR REPLACE INTO tasks (id, subject_id, title, notes, priority, est_pomodoros, done_pomodoros, status, due_date, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT OR REPLACE INTO tasks (id, subject_id, title, notes, priority, est_pomodoros, done_pomodoros, status, due_date, is_review, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     t.id,
                     t.subject_id,
@@ -847,6 +911,7 @@ impl Database {
                     t.done_pomodoros,
                     t.status,
                     t.due_date,
+                    if t.is_review { 1 } else { 0 },
                     t.created_at
                 ],
             )

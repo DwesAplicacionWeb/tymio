@@ -9,6 +9,7 @@ import {
   PictureInPicture2,
   Play,
   RefreshCw,
+  RotateCcw,
   SkipForward,
   Snowflake,
   Upload,
@@ -21,6 +22,7 @@ import { isTauriRuntime, tauriClient } from "../shared/api/tauriClient";
 import { ambientEngine } from "../shared/audio/ambientEngine";
 import { notifyPhaseCompleted } from "../shared/utils/notifications";
 import {
+  addDaysToDateISO,
   formatMMSS,
   getTodayDateISO,
   isHolidaySeason,
@@ -28,6 +30,7 @@ import {
 } from "../shared/utils/time";
 import type { TymioBackup } from "../shared/types";
 import { SnowfallOverlay } from "../shared/components/SnowfallOverlay";
+import { DateInput } from "../shared/components/DateInput";
 import { TimerView } from "../features/timer/TimerView";
 import { TasksView } from "../features/tasks/TasksView";
 import { SessionsSummary } from "../features/sessions/SessionsSummary";
@@ -76,11 +79,16 @@ export const App: React.FC = () => {
   const {
     init,
     snapshot,
+    subjects,
     setSnapshot,
     refreshData,
     distractions,
+    pendingReviewPrompt,
+    setPendingReviewPrompt,
+    updateSubjectReview,
     startTimer,
     pauseTimer,
+    resetTimer,
     skipPhase,
     exportBackup,
     importBackup,
@@ -97,6 +105,8 @@ export const App: React.FC = () => {
 
     let unlistenTick: (() => void) | undefined;
     let unlistenComplete: (() => void) | undefined;
+    let unlistenSessionRecorded: (() => void) | undefined;
+    let unlistenReviewCompleted: (() => void) | undefined;
     let unlistenParking: (() => void) | undefined;
 
     void tauriClient.onTimerTick((snap) => {
@@ -112,6 +122,19 @@ export const App: React.FC = () => {
       unlistenComplete = fn;
     });
 
+    void tauriClient.onSessionRecorded(() => {
+      void refreshData();
+    }).then((fn) => {
+      unlistenSessionRecorded = fn;
+    });
+
+    void tauriClient.onReviewCompleted((evt) => {
+      void refreshData();
+      setPendingReviewPrompt(evt);
+    }).then((fn) => {
+      unlistenReviewCompleted = fn;
+    });
+
     void tauriClient.onOpenParkingLot(() => {
       setShowParkingLot(true);
     }).then((fn) => {
@@ -121,9 +144,11 @@ export const App: React.FC = () => {
     return () => {
       unlistenTick?.();
       unlistenComplete?.();
+      unlistenSessionRecorded?.();
+      unlistenReviewCompleted?.();
       unlistenParking?.();
     };
-  }, [init, setSnapshot, refreshData]);
+  }, [init, setSnapshot, refreshData, setPendingReviewPrompt]);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-100">
@@ -343,7 +368,7 @@ export const App: React.FC = () => {
             className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] text-slate-500 hover:text-slate-300 transition"
           >
             <ExternalLink className="h-3 w-3" />
-            GitHub · v0.1.4
+            GitHub · v0.1.5
           </a>
         </div>
       </aside>
@@ -360,6 +385,62 @@ export const App: React.FC = () => {
       {showParkingLot && (
         <ParkingLotModal onClose={() => setShowParkingLot(false)} />
       )}
+
+      {pendingReviewPrompt && (() => {
+        const sub = subjects.find((s) => s.id === pendingReviewPrompt.subjectId);
+        const todayISO = getTodayDateISO();
+        const scheduleNext = async (dateISO: string) => {
+          if (!sub) return;
+          await updateSubjectReview({
+            id: sub.id,
+            lastReviewedAt: sub.lastReviewedAt ?? todayISO,
+            nextReviewAt: dateISO,
+          });
+          setPendingReviewPrompt(null);
+        };
+        return (
+          <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-500/40 bg-slate-950/95 px-4 py-3 shadow-2xl backdrop-blur max-w-[92vw]">
+            <div className="text-xs text-slate-200">
+              <span className="font-semibold text-emerald-300">
+                ¡Repaso de {sub?.name ?? "asignatura"} registrado!
+              </span>{" "}
+              <span className="text-slate-400">
+                ({pendingReviewPrompt.taskTitle})
+              </span>
+              <span className="ml-2 text-slate-300">Próximo repaso:</span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {[1, 3, 7, 14].map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => void scheduleNext(addDaysToDateISO(todayISO, days))}
+                  className="rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-emerald-500 hover:text-slate-950 transition"
+                >
+                  +{days}d
+                </button>
+              ))}
+              <DateInput
+                value={sub?.nextReviewAt ?? ""}
+                onChange={(val) => {
+                  if (val) void scheduleNext(val);
+                }}
+                title="Elegir fecha de próximo repaso"
+                compact
+              />
+              <button
+                type="button"
+                onClick={() => setPendingReviewPrompt(null)}
+                title="Cerrar"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {showWebWidgetFallback && (
         <div className="fixed bottom-4 right-4 z-40 flex items-center gap-4 rounded-2xl border border-slate-700 bg-slate-950/95 px-4 py-2.5 shadow-2xl backdrop-blur">
@@ -401,6 +482,14 @@ export const App: React.FC = () => {
                 <Play className="h-4 w-4 fill-current" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => void resetTimer()}
+              title="Reiniciar fase"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
             <button
               type="button"
               onClick={() => void skipPhase()}

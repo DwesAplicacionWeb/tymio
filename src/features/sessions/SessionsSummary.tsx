@@ -1,21 +1,14 @@
 import React from "react";
 import { Flame, ListTodo, Timer } from "lucide-react";
 import { useTymioStore } from "../../app/useTymioStore";
-import { formatMinutesHuman } from "../../shared/utils/time";
+import {
+  calcDailyPomodoroStats,
+  formatMinutesHuman,
+} from "../../shared/utils/time";
 
 export const SessionsSummary: React.FC = () => {
   const sessions = useTymioStore((s) => s.sessions);
-
-  const todayPrefix = new Date().toISOString().slice(0, 10);
-  const todayFocusSessions = sessions.filter(
-    (s) =>
-      s.phase === "focus" &&
-      s.status === "completed" &&
-      s.endedAt.startsWith(todayPrefix),
-  );
-  const todayFocusMin = Math.round(
-    todayFocusSessions.reduce((acc, s) => acc + s.actualSec, 0) / 60,
-  );
+  const { formattedPomodoros, focusMinutes } = calcDailyPomodoroStats(sessions);
 
   return (
     <div className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-3.5 space-y-2.5">
@@ -29,8 +22,8 @@ export const SessionsSummary: React.FC = () => {
             <Timer className="h-3 w-3" />
             Pomodoros
           </div>
-          <div className="mt-0.5 text-lg font-bold text-slate-100">
-            {todayFocusSessions.length}
+          <div className="mt-0.5 text-lg font-bold text-slate-100 tabular-nums">
+            {formattedPomodoros}
           </div>
         </div>
         <div className="rounded-xl bg-slate-950/70 p-2.5">
@@ -39,7 +32,7 @@ export const SessionsSummary: React.FC = () => {
             Enfoque
           </div>
           <div className="mt-0.5 text-lg font-bold text-slate-100">
-            {formatMinutesHuman(todayFocusMin)}
+            {formatMinutesHuman(focusMinutes)}
           </div>
         </div>
       </div>

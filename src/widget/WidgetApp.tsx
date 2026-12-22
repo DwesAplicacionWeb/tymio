@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Maximize2, Pause, Play, SkipForward, X } from "lucide-react";
+import { Maximize2, Pause, Play, RotateCcw, SkipForward, X } from "lucide-react";
 import { tauriClient } from "../shared/api/tauriClient";
 import { formatMMSS, phaseLabel } from "../shared/utils/time";
 import type { TimerSnapshot } from "../shared/types";
@@ -68,6 +68,15 @@ export const WidgetApp: React.FC = () => {
             <Play className="h-4 w-4 fill-current" />
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => void tauriClient.timerReset().then(setSnap)}
+          title="Reiniciar fase"
+          className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+        </button>
 
         <button
           type="button"

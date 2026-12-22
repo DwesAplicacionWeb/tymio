@@ -58,6 +58,7 @@ export interface Task {
   donePomodoros: number;
   status: TaskStatus;
   dueDate: string | null;
+  isReview: boolean;
   createdAt: string;
 }
 
@@ -68,6 +69,7 @@ export interface CreateTaskInput {
   priority?: number;
   estPomodoros: number;
   dueDate?: string | null;
+  isReview?: boolean;
 }
 
 export interface UpdateTaskInput {
@@ -79,6 +81,7 @@ export interface UpdateTaskInput {
   estPomodoros?: number;
   status?: TaskStatus;
   dueDate?: string | null;
+  isReview?: boolean;
 }
 
 export interface PomodoroPreset {
@@ -133,6 +136,11 @@ export interface PhaseCompletedEvent {
   nextPhase: TimerPhase;
   autoStarted: boolean;
   taskId: string | null;
+}
+
+export interface ReviewCompletedEvent {
+  subjectId: string;
+  taskTitle: string;
 }
 
 export interface Distraction {

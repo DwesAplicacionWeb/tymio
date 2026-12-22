@@ -70,6 +70,7 @@ pub struct Task {
     pub done_pomodoros: i64,
     pub status: String, // "todo" | "in_progress" | "done"
     pub due_date: Option<String>,
+    pub is_review: bool,
     pub created_at: String,
 }
 
@@ -82,6 +83,7 @@ pub struct CreateTaskInput {
     pub priority: Option<i64>,
     pub est_pomodoros: i64,
     pub due_date: Option<String>,
+    pub is_review: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,6 +97,7 @@ pub struct UpdateTaskInput {
     pub est_pomodoros: Option<i64>,
     pub status: Option<String>,
     pub due_date: Option<String>,
+    pub is_review: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -193,6 +196,13 @@ pub struct PhaseCompletedEvent {
     pub next_phase: TimerPhase,
     pub auto_started: bool,
     pub task_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewCompletedEvent {
+    pub subject_id: String,
+    pub task_title: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
