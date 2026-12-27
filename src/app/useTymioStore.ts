@@ -7,12 +7,12 @@ import type {
   CreateTaskInput,
   Distraction,
   PomodoroPreset,
-  ReviewCompletedEvent,
   SavePresetInput,
   StudySession,
   Subject,
   SubjectReview,
   Task,
+  TaskEstimateReachedEvent,
   TimerSnapshot,
   TymioBackup,
   UpdateSubjectInput,
@@ -30,13 +30,15 @@ interface TymioStore {
   sessions: StudySession[];
   distractions: Distraction[];
   selectedSubjectFilter: string | null;
-  pendingReviewPrompt: ReviewCompletedEvent | null;
+  pendingReviewPrompt: { subjectId: string; taskTitle: string } | null;
+  pendingTaskEstimatePrompt: TaskEstimateReachedEvent | null;
 
   init: () => Promise<void>;
   refreshData: () => Promise<void>;
   setSnapshot: (snapshot: TimerSnapshot) => void;
   setSelectedSubjectFilter: (subjectId: string | null) => void;
-  setPendingReviewPrompt: (evt: ReviewCompletedEvent | null) => void;
+  setPendingReviewPrompt: (evt: { subjectId: string; taskTitle: string } | null) => void;
+  setPendingTaskEstimatePrompt: (evt: TaskEstimateReachedEvent | null) => void;
 
   // Timer actions
   startTimer: () => Promise<void>;
@@ -97,6 +99,7 @@ export const useTymioStore = create<TymioStore>((set, get) => ({
   distractions: [],
   selectedSubjectFilter: null,
   pendingReviewPrompt: null,
+  pendingTaskEstimatePrompt: null,
 
   init: async () => {
     const [
@@ -143,6 +146,8 @@ export const useTymioStore = create<TymioStore>((set, get) => ({
   setSelectedSubjectFilter: (subjectId) => set({ selectedSubjectFilter: subjectId }),
 
   setPendingReviewPrompt: (evt) => set({ pendingReviewPrompt: evt }),
+
+  setPendingTaskEstimatePrompt: (evt) => set({ pendingTaskEstimatePrompt: evt }),
 
   startTimer: async () => {
     const snapshot = await tauriClient.timerStart();
@@ -238,7 +243,7 @@ export const useTymioStore = create<TymioStore>((set, get) => ({
       previous?.status !== "done" && updated.status === "done";
     if (becameDone && updated.isReview && updated.subjectId) {
       const todayISO = getTodayDateISO();
-      const note = `${updated.title} (${updated.donePomodoros}/${updated.estPomodoros} 🍅)`;
+      const note = updated.title;
       const alreadyExists = get().subjectReviews.some(
         (r) =>
           r.subjectId === updated.subjectId &&
@@ -250,6 +255,7 @@ export const useTymioStore = create<TymioStore>((set, get) => ({
           subjectId: updated.subjectId,
           reviewedAt: todayISO,
           note,
+          pomodoros: updated.donePomodoros > 0 ? updated.donePomodoros : null,
         });
       }
       const [subjects, subjectReviews, tasks] = await Promise.all([

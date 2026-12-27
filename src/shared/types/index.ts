@@ -38,6 +38,7 @@ export interface SubjectReview {
   subjectId: string;
   reviewedAt: string;
   note: string;
+  pomodoros: number | null;
   createdAt: string;
 }
 
@@ -45,6 +46,7 @@ export interface CreateSubjectReviewInput {
   subjectId: string;
   reviewedAt: string;
   note: string;
+  pomodoros?: number | null;
   nextReviewAt?: string | null;
 }
 
@@ -138,9 +140,13 @@ export interface PhaseCompletedEvent {
   taskId: string | null;
 }
 
-export interface ReviewCompletedEvent {
-  subjectId: string;
-  taskTitle: string;
+export interface TaskEstimateReachedEvent {
+  taskId: string;
+  title: string;
+  donePomodoros: number;
+  estPomodoros: number;
+  isReview: boolean;
+  subjectId: string | null;
 }
 
 export interface Distraction {

@@ -46,6 +46,7 @@ pub struct SubjectReview {
     pub subject_id: String,
     pub reviewed_at: String,
     pub note: String,
+    pub pomodoros: Option<f64>,
     pub created_at: String,
 }
 
@@ -55,6 +56,7 @@ pub struct CreateSubjectReviewInput {
     pub subject_id: String,
     pub reviewed_at: String,
     pub note: String,
+    pub pomodoros: Option<f64>,
     pub next_review_at: Option<String>,
 }
 
@@ -200,9 +202,13 @@ pub struct PhaseCompletedEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ReviewCompletedEvent {
-    pub subject_id: String,
-    pub task_title: String,
+pub struct TaskEstimateReachedEvent {
+    pub task_id: String,
+    pub title: String,
+    pub done_pomodoros: i64,
+    pub est_pomodoros: i64,
+    pub is_review: bool,
+    pub subject_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

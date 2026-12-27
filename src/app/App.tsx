@@ -85,7 +85,10 @@ export const App: React.FC = () => {
     distractions,
     pendingReviewPrompt,
     setPendingReviewPrompt,
+    pendingTaskEstimatePrompt,
+    setPendingTaskEstimatePrompt,
     updateSubjectReview,
+    updateTask,
     startTimer,
     pauseTimer,
     resetTimer,
@@ -106,7 +109,7 @@ export const App: React.FC = () => {
     let unlistenTick: (() => void) | undefined;
     let unlistenComplete: (() => void) | undefined;
     let unlistenSessionRecorded: (() => void) | undefined;
-    let unlistenReviewCompleted: (() => void) | undefined;
+    let unlistenEstimateReached: (() => void) | undefined;
     let unlistenParking: (() => void) | undefined;
 
     void tauriClient.onTimerTick((snap) => {
@@ -128,11 +131,11 @@ export const App: React.FC = () => {
       unlistenSessionRecorded = fn;
     });
 
-    void tauriClient.onReviewCompleted((evt) => {
+    void tauriClient.onTaskEstimateReached((evt) => {
       void refreshData();
-      setPendingReviewPrompt(evt);
+      setPendingTaskEstimatePrompt(evt);
     }).then((fn) => {
-      unlistenReviewCompleted = fn;
+      unlistenEstimateReached = fn;
     });
 
     void tauriClient.onOpenParkingLot(() => {
@@ -145,10 +148,10 @@ export const App: React.FC = () => {
       unlistenTick?.();
       unlistenComplete?.();
       unlistenSessionRecorded?.();
-      unlistenReviewCompleted?.();
+      unlistenEstimateReached?.();
       unlistenParking?.();
     };
-  }, [init, setSnapshot, refreshData, setPendingReviewPrompt]);
+  }, [init, setSnapshot, refreshData, setPendingTaskEstimatePrompt]);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-100">
@@ -368,7 +371,7 @@ export const App: React.FC = () => {
             className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] text-slate-500 hover:text-slate-300 transition"
           >
             <ExternalLink className="h-3 w-3" />
-            GitHub · v0.1.5
+            GitHub · v0.1.6
           </a>
         </div>
       </aside>
@@ -384,6 +387,58 @@ export const App: React.FC = () => {
 
       {showParkingLot && (
         <ParkingLotModal onClose={() => setShowParkingLot(false)} />
+      )}
+
+      {pendingTaskEstimatePrompt && (
+        <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-500/40 bg-slate-950/95 px-4 py-3 shadow-2xl backdrop-blur max-w-[92vw]">
+          <div className="text-xs text-slate-200">
+            <span className="font-semibold text-amber-300">
+              Estimación alcanzada:
+            </span>{" "}
+            <span className="font-medium text-slate-100">
+              {pendingTaskEstimatePrompt.title}
+            </span>{" "}
+            <span className="text-slate-400 tabular-nums">
+              ({pendingTaskEstimatePrompt.donePomodoros}/
+              {pendingTaskEstimatePrompt.estPomodoros} 🍅)
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={async () => {
+                const evt = pendingTaskEstimatePrompt;
+                setPendingTaskEstimatePrompt(null);
+                await updateTask({ id: evt.taskId, status: "done" });
+              }}
+              className="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 transition"
+            >
+              Marcar completada
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const evt = pendingTaskEstimatePrompt;
+                setPendingTaskEstimatePrompt(null);
+                await updateTask({
+                  id: evt.taskId,
+                  estPomodoros: evt.estPomodoros + 1,
+                });
+              }}
+              className="rounded-lg bg-sky-500/20 border border-sky-500/40 px-2.5 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/30 transition"
+            >
+              +1 Pomodoro
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingTaskEstimatePrompt(null)}
+              className="rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-700 transition"
+            >
+              Dejar sin terminar
+            </button>
+          </div>
+        </div>
       )}
 
       {pendingReviewPrompt && (() => {

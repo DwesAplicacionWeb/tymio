@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::db::Database;
 use crate::models::{
-    PhaseCompletedEvent, PomodoroPreset, ReviewCompletedEvent, StudySession, TimerPhase,
+    PhaseCompletedEvent, PomodoroPreset, StudySession, TaskEstimateReachedEvent, TimerPhase,
     TimerSnapshot, TimerStatus,
 };
 
@@ -94,7 +94,11 @@ impl TimerEngine {
     }
 
     fn tick(&self, app: &AppHandle) {
-        let completed_event: Option<(TimerSnapshot, PhaseCompletedEvent, Option<ReviewCompletedEvent>)>;
+        let completed_event: Option<(
+            TimerSnapshot,
+            PhaseCompletedEvent,
+            Option<TaskEstimateReachedEvent>,
+        )>;
         let tick_snapshot: Option<TimerSnapshot>;
 
         {
@@ -109,8 +113,8 @@ impl TimerEngine {
 
             let remaining = st.remaining_sec();
             if remaining <= 0 {
-                let (snap, evt, rev_evt) = self.complete_current_phase_locked(&mut st);
-                completed_event = Some((snap.clone(), evt, rev_evt));
+                let (snap, evt, est_evt) = self.complete_current_phase_locked(&mut st);
+                completed_event = Some((snap.clone(), evt, est_evt));
                 tick_snapshot = Some(snap);
             } else {
                 completed_event = None;
@@ -123,10 +127,10 @@ impl TimerEngine {
             Self::update_tray_tooltip(app, &snap);
         }
 
-        if let Some((_snap, evt, rev_evt)) = completed_event {
+        if let Some((_snap, evt, est_evt)) = completed_event {
             let _ = app.emit("timer:phase-completed", &evt);
-            if let Some(rev) = rev_evt {
-                let _ = app.emit("timer:review-completed", &rev);
+            if let Some(est) = est_evt {
+                let _ = app.emit("timer:task-estimate-reached", &est);
             }
         }
     }
@@ -134,23 +138,22 @@ impl TimerEngine {
     fn complete_current_phase_locked(
         &self,
         st: &mut EngineState,
-    ) -> (TimerSnapshot, PhaseCompletedEvent, Option<ReviewCompletedEvent>) {
+    ) -> (
+        TimerSnapshot,
+        PhaseCompletedEvent,
+        Option<TaskEstimateReachedEvent>,
+    ) {
         let completed_phase = st.phase;
         let now_iso = Utc::now().to_rfc3339();
         let started_iso = st.session_started_at.take().unwrap_or_else(|| now_iso.clone());
 
         let mut subject_id: Option<String> = None;
-        let mut review_completed_evt: Option<ReviewCompletedEvent> = None;
+        let mut estimate_reached_evt: Option<TaskEstimateReachedEvent> = None;
         if completed_phase == TimerPhase::Focus {
             if let Some(ref task_id) = st.active_task_id {
-                if let Ok((sid, completed_review)) = self.db.increment_task_pomodoro(task_id) {
+                if let Ok((sid, reached)) = self.db.increment_task_pomodoro(task_id) {
                     subject_id = sid;
-                    if let Some((rev_sid, task_title)) = completed_review {
-                        review_completed_evt = Some(ReviewCompletedEvent {
-                            subject_id: rev_sid,
-                            task_title,
-                        });
-                    }
+                    estimate_reached_evt = reached;
                 }
             }
             st.completed_focus_cycles += 1;
@@ -209,7 +212,7 @@ impl TimerEngine {
             auto_started: auto_start,
             task_id: st.active_task_id.clone(),
         };
-        (snap, evt, review_completed_evt)
+        (snap, evt, estimate_reached_evt)
     }
 
     pub fn snapshot(&self) -> TimerSnapshot {

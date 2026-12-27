@@ -87,6 +87,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
   const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
   const [reviewNoteDrafts, setReviewNoteDrafts] = useState<Record<string, string>>({});
   const [reviewDateDrafts, setReviewDateDrafts] = useState<Record<string, string>>({});
+  const [reviewPomodorosDrafts, setReviewPomodorosDrafts] = useState<Record<string, string>>({});
 
   const [taskTitle, setTaskTitle] = useState("");
   const [taskSubjectId, setTaskSubjectId] = useState<string>("");
@@ -241,6 +242,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
               const isExpanded = Boolean(expandedSubjects[sub.id]);
               const noteDraft = reviewNoteDrafts[sub.id] ?? "";
               const reviewDateDraft = reviewDateDrafts[sub.id] ?? todayISO;
+              const reviewPomoDraft = reviewPomodorosDrafts[sub.id] ?? "";
               const isEditingSub = editingSubjectId === sub.id;
 
               return (
@@ -469,14 +471,20 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                           onSubmit={async (e) => {
                             e.preventDefault();
                             if (!noteDraft.trim()) return;
+                            const parsedPomos = Number(reviewPomoDraft);
                             await createSubjectReview({
                               subjectId: sub.id,
                               reviewedAt: reviewDateDraft || todayISO,
                               note: noteDraft.trim(),
+                              pomodoros:
+                                reviewPomoDraft.trim() && parsedPomos > 0
+                                  ? parsedPomos
+                                  : null,
                               nextReviewAt: sub.nextReviewAt,
                             });
                             setReviewNoteDrafts((d) => ({ ...d, [sub.id]: "" }));
                             setReviewDateDrafts((d) => ({ ...d, [sub.id]: todayISO }));
+                            setReviewPomodorosDrafts((d) => ({ ...d, [sub.id]: "" }));
                           }}
                           className="flex flex-wrap gap-1.5"
                         >
@@ -503,6 +511,27 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                             }
                             className="flex-1 min-w-[140px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 focus:border-rose-500 focus:outline-none"
                           />
+                          <div
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1"
+                            title="Pomodoros dedicados (opcional)"
+                          >
+                            <span className="text-[11px]">🍅</span>
+                            <input
+                              type="number"
+                              min={0.5}
+                              max={50}
+                              step={0.5}
+                              placeholder="0"
+                              value={reviewPomoDraft}
+                              onChange={(e) =>
+                                setReviewPomodorosDrafts((d) => ({
+                                  ...d,
+                                  [sub.id]: e.target.value,
+                                }))
+                              }
+                              className="w-9 bg-transparent text-xs text-slate-100 text-center focus:outline-none"
+                            />
+                          </div>
                           <button
                             type="submit"
                             disabled={!noteDraft.trim()}
@@ -523,10 +552,18 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                                 key={rev.id}
                                 className="flex items-start justify-between gap-2 rounded-lg bg-slate-950/70 px-2.5 py-1.5 text-[11px]"
                               >
-                                <div className="min-w-0">
-                                  <span className="font-mono text-slate-400 mr-2">
+                                <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="font-mono text-slate-400">
                                     {rev.reviewedAt}
                                   </span>
+                                  {rev.pomodoros !== null && rev.pomodoros > 0 && (
+                                    <span className="inline-flex items-center rounded-full bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.2 text-[10px] font-medium text-rose-300 tabular-nums">
+                                      {Number.isInteger(rev.pomodoros)
+                                        ? rev.pomodoros
+                                        : Number(rev.pomodoros.toFixed(2))}{" "}
+                                      🍅
+                                    </span>
+                                  )}
                                   <span className="text-slate-200 break-words">
                                     {rev.note || "Sin nota"}
                                   </span>
@@ -817,7 +854,13 @@ export const TasksView: React.FC<TasksViewProps> = ({ onStartTaskFocus }) => {
                           {task.dueDate}
                         </span>
                       )}
-                      <span className="text-[11px] text-slate-400">
+                      <span
+                        className={`text-[11px] tabular-nums ${
+                          !isDone && task.donePomodoros > task.estPomodoros
+                            ? "text-amber-300 font-medium"
+                            : "text-slate-400"
+                        }`}
+                      >
                         {task.donePomodoros} / {task.estPomodoros} 🍅
                       </span>
                     </div>

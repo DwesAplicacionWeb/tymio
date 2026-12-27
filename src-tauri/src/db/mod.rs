@@ -8,7 +8,8 @@ use uuid::Uuid;
 use crate::models::{
     CreateDistractionInput, CreateSubjectInput, CreateSubjectReviewInput, CreateTaskInput,
     Distraction, PomodoroPreset, SavePresetInput, StudySession, Subject, SubjectReview, Task,
-    TymioBackup, UpdateSubjectInput, UpdateSubjectReviewInput, UpdateTaskInput,
+    TaskEstimateReachedEvent, TymioBackup, UpdateSubjectInput, UpdateSubjectReviewInput,
+    UpdateTaskInput,
 };
 
 pub struct Database {
@@ -66,6 +67,7 @@ impl Database {
                 subject_id TEXT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
                 reviewed_at TEXT NOT NULL,
                 note TEXT NOT NULL DEFAULT '',
+                pomodoros REAL,
                 created_at TEXT NOT NULL
             );
 
@@ -108,6 +110,7 @@ impl Database {
         Self::ensure_column(&conn, "subjects", "next_review_at", "TEXT")?;
         Self::ensure_column(&conn, "tasks", "due_date", "TEXT")?;
         Self::ensure_column(&conn, "tasks", "is_review", "INTEGER NOT NULL DEFAULT 0")?;
+        Self::ensure_column(&conn, "subject_reviews", "pomodoros", "REAL")?;
         Ok(())
     }
 
@@ -409,7 +412,7 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, subject_id, reviewed_at, note, created_at
+                "SELECT id, subject_id, reviewed_at, note, pomodoros, created_at
                  FROM subject_reviews
                  ORDER BY reviewed_at DESC, created_at DESC",
             )
@@ -422,7 +425,8 @@ impl Database {
                     subject_id: r.get(1)?,
                     reviewed_at: r.get(2)?,
                     note: r.get(3)?,
-                    created_at: r.get(4)?,
+                    pomodoros: r.get(4)?,
+                    created_at: r.get(5)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -439,6 +443,7 @@ impl Database {
             subject_id: input.subject_id.clone(),
             reviewed_at: input.reviewed_at.trim().to_string(),
             note: input.note.trim().to_string(),
+            pomodoros: input.pomodoros.filter(|p| *p > 0.0),
             created_at: Utc::now().to_rfc3339(),
         };
         let next_review_at = input
@@ -448,13 +453,14 @@ impl Database {
 
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "INSERT INTO subject_reviews (id, subject_id, reviewed_at, note, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO subject_reviews (id, subject_id, reviewed_at, note, pomodoros, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 review.id,
                 review.subject_id,
                 review.reviewed_at,
                 review.note,
+                review.pomodoros,
                 review.created_at
             ],
         )
@@ -627,7 +633,7 @@ impl Database {
     pub fn increment_task_pomodoro(
         &self,
         task_id: &str,
-    ) -> Result<(Option<String>, Option<(String, String)>), String> {
+    ) -> Result<(Option<String>, Option<TaskEstimateReachedEvent>), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE tasks SET done_pomodoros = done_pomodoros + 1 WHERE id = ?1",
@@ -658,42 +664,20 @@ impl Database {
             return Ok((None, None));
         };
 
-        let mut completed_review: Option<(String, String)> = None;
-        if status != "done" && done >= est {
-            conn.execute(
-                "UPDATE tasks SET status = 'done' WHERE id = ?1",
-                params![task_id],
-            )
-            .map_err(|e| e.to_string())?;
+        let estimate_reached = if status != "done" && done >= est {
+            Some(TaskEstimateReachedEvent {
+                task_id: task_id.to_string(),
+                title,
+                done_pomodoros: done,
+                est_pomodoros: est,
+                is_review,
+                subject_id: subject_id.clone(),
+            })
+        } else {
+            None
+        };
 
-            if is_review {
-                if let Some(ref sid) = subject_id {
-                    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-                    let note = format!("{title} ({done}/{est} 🍅)");
-                    let exists: i64 = conn
-                        .query_row(
-                            "SELECT COUNT(*) FROM subject_reviews WHERE subject_id = ?1 AND reviewed_at = ?2 AND note = ?3",
-                            params![sid, today, note],
-                            |r| r.get(0),
-                        )
-                        .unwrap_or(0);
-                    if exists == 0 {
-                        let _ = conn.execute(
-                            "INSERT INTO subject_reviews (id, subject_id, reviewed_at, note, created_at)
-                             VALUES (?1, ?2, ?3, ?4, ?5)",
-                            params![Uuid::new_v4().to_string(), sid, today, note, Utc::now().to_rfc3339()],
-                        );
-                    }
-                    let _ = conn.execute(
-                        "UPDATE subjects SET last_reviewed_at = ?2 WHERE id = ?1",
-                        params![sid, today],
-                    );
-                    completed_review = Some((sid.clone(), title));
-                }
-            }
-        }
-
-        Ok((subject_id, completed_review))
+        Ok((subject_id, estimate_reached))
     }
 
     pub fn get_task_subject_id(&self, task_id: &str) -> Result<Option<String>, String> {
@@ -890,9 +874,9 @@ impl Database {
 
         for r in backup.subject_reviews {
             tx.execute(
-                "INSERT OR REPLACE INTO subject_reviews (id, subject_id, reviewed_at, note, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![r.id, r.subject_id, r.reviewed_at, r.note, r.created_at],
+                "INSERT OR REPLACE INTO subject_reviews (id, subject_id, reviewed_at, note, pomodoros, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![r.id, r.subject_id, r.reviewed_at, r.note, r.pomodoros, r.created_at],
             )
             .map_err(|e| e.to_string())?;
         }

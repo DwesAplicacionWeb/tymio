@@ -8,19 +8,19 @@ import type {
   Distraction,
   PhaseCompletedEvent,
   PomodoroPreset,
-  ReviewCompletedEvent,
   SavePresetInput,
   StudySession,
   Subject,
   SubjectReview,
   Task,
+  TaskEstimateReachedEvent,
   TimerSnapshot,
   TymioBackup,
   UpdateSubjectInput,
   UpdateSubjectReviewInput,
   UpdateTaskInput,
 } from "../types";
-import { getTodayDateISO, sortSubjectsByNextReview } from "../utils/time";
+import { sortSubjectsByNextReview } from "../utils/time";
 
 export function isTauriRuntime(): boolean {
   return (
@@ -76,7 +76,9 @@ let mockDistractions: Distraction[] = [];
 const mockTickListeners = new Set<(snap: TimerSnapshot) => void>();
 const mockCompleteListeners = new Set<(evt: PhaseCompletedEvent) => void>();
 const mockSessionRecordedListeners = new Set<() => void>();
-const mockReviewCompletedListeners = new Set<(evt: ReviewCompletedEvent) => void>();
+const mockTaskEstimateReachedListeners = new Set<
+  (evt: TaskEstimateReachedEvent) => void
+>();
 let mockTickerId: number | null = null;
 let mockLastTickMs = 0;
 let mockElapsedMs = 0;
@@ -94,7 +96,7 @@ if (webChannel) {
       | { type: "tick"; payload: TimerSnapshot }
       | { type: "complete"; payload: PhaseCompletedEvent }
       | { type: "session-recorded" }
-      | { type: "review-completed"; payload: ReviewCompletedEvent }
+      | { type: "task-estimate-reached"; payload: TaskEstimateReachedEvent }
       | { type: "command"; action: "start" | "pause" | "skip" | "reset" };
     if (msg?.type === "tick") {
       mockSnapshot = msg.payload;
@@ -103,8 +105,8 @@ if (webChannel) {
       mockCompleteListeners.forEach((cb) => cb(msg.payload));
     } else if (msg?.type === "session-recorded") {
       mockSessionRecordedListeners.forEach((cb) => cb());
-    } else if (msg?.type === "review-completed") {
-      mockReviewCompletedListeners.forEach((cb) => cb(msg.payload));
+    } else if (msg?.type === "task-estimate-reached") {
+      mockTaskEstimateReachedListeners.forEach((cb) => cb(msg.payload));
     } else if (msg?.type === "command" && typeof window !== "undefined" && !window.opener) {
       if (msg.action === "start") void tauriClient.timerStart();
       if (msg.action === "pause") void tauriClient.timerPause();
@@ -173,45 +175,25 @@ function startMockTicker() {
         mockPresets[0];
       const nowIso = new Date().toISOString();
 
-      let completedReview: ReviewCompletedEvent | null = null;
+      let estimateReachedEvt: TaskEstimateReachedEvent | null = null;
       if (completedPhase === "focus") {
         if (mockSnapshot.activeTaskId) {
           mockTasks = mockTasks.map((t) => {
             if (t.id !== mockSnapshot.activeTaskId) return t;
             const nextDone = t.donePomodoros + 1;
-            const shouldComplete = t.status !== "done" && nextDone >= t.estPomodoros;
-            if (shouldComplete && t.isReview && t.subjectId) {
-              const today = getTodayDateISO();
-              const note = `${t.title} (${nextDone}/${t.estPomodoros} 🍅)`;
-              const exists = mockSubjectReviews.some(
-                (r) =>
-                  r.subjectId === t.subjectId &&
-                  r.reviewedAt === today &&
-                  r.note === note,
-              );
-              if (!exists) {
-                mockSubjectReviews = [
-                  {
-                    id: crypto.randomUUID(),
-                    subjectId: t.subjectId,
-                    reviewedAt: today,
-                    note,
-                    createdAt: new Date().toISOString(),
-                  },
-                  ...mockSubjectReviews,
-                ];
-              }
-              mockSubjects = sortSubjectsByNextReview(
-                mockSubjects.map((s) =>
-                  s.id === t.subjectId ? { ...s, lastReviewedAt: today } : s,
-                ),
-              );
-              completedReview = { subjectId: t.subjectId, taskTitle: t.title };
+            if (t.status !== "done" && nextDone >= t.estPomodoros) {
+              estimateReachedEvt = {
+                taskId: t.id,
+                title: t.title,
+                donePomodoros: nextDone,
+                estPomodoros: t.estPomodoros,
+                isReview: t.isReview,
+                subjectId: t.subjectId,
+              };
             }
             return {
               ...t,
               donePomodoros: nextDone,
-              status: shouldComplete ? "done" : t.status,
             };
           });
         }
@@ -267,11 +249,11 @@ function startMockTicker() {
       };
       mockCompleteListeners.forEach((cb) => cb(evt));
       webChannel?.postMessage({ type: "complete", payload: evt });
-      if (completedReview) {
-        mockReviewCompletedListeners.forEach((cb) => cb(completedReview!));
+      if (estimateReachedEvt) {
+        mockTaskEstimateReachedListeners.forEach((cb) => cb(estimateReachedEvt!));
         webChannel?.postMessage({
-          type: "review-completed",
-          payload: completedReview,
+          type: "task-estimate-reached",
+          payload: estimateReachedEvt,
         });
       }
       return;
@@ -630,16 +612,16 @@ export const tauriClient = {
     return listen("timer:session-recorded", () => cb());
   },
 
-  async onReviewCompleted(
-    cb: (evt: ReviewCompletedEvent) => void,
+  async onTaskEstimateReached(
+    cb: (evt: TaskEstimateReachedEvent) => void,
   ): Promise<UnlistenFn> {
     if (!isTauriRuntime()) {
-      mockReviewCompletedListeners.add(cb);
+      mockTaskEstimateReachedListeners.add(cb);
       return () => {
-        mockReviewCompletedListeners.delete(cb);
+        mockTaskEstimateReachedListeners.delete(cb);
       };
     }
-    return listen<ReviewCompletedEvent>("timer:review-completed", (e) =>
+    return listen<TaskEstimateReachedEvent>("timer:task-estimate-reached", (e) =>
       cb(e.payload),
     );
   },
@@ -735,6 +717,7 @@ export const tauriClient = {
         subjectId: input.subjectId,
         reviewedAt: input.reviewedAt,
         note: input.note.trim(),
+        pomodoros: input.pomodoros && input.pomodoros > 0 ? input.pomodoros : null,
         createdAt: new Date().toISOString(),
       };
       mockSubjectReviews = [r, ...mockSubjectReviews];
