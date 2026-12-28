@@ -8,8 +8,10 @@ import {
   SkipForward,
   Sliders,
   Trash2,
+  Zap,
 } from "lucide-react";
 import { useTymioStore } from "../../app/useTymioStore";
+import { isTauriRuntime, tauriClient } from "../../shared/api/tauriClient";
 import { calcProgress, formatMMSS, phaseLabel } from "../../shared/utils/time";
 import type { PomodoroPreset } from "../../shared/types";
 import { PresetModal } from "./PresetModal";
@@ -201,6 +203,18 @@ export const TimerView: React.FC = () => {
         >
           <SkipForward className="h-5 w-5" />
         </button>
+
+        {import.meta.env.DEV && !isTauriRuntime() && (
+          <button
+            type="button"
+            onClick={() => tauriClient.debugCompletePhase()}
+            title="Solo pruebas web: completar fase ahora"
+            className="inline-flex h-12 items-center gap-1.5 rounded-2xl border border-dashed border-amber-500/40 bg-amber-500/10 px-3 text-xs font-medium text-amber-300 hover:bg-amber-500/20 transition"
+          >
+            <Zap className="h-4 w-4" />
+            Simular fin
+          </button>
+        )}
       </div>
 
       {/* Selector de Tarea Activa */}

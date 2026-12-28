@@ -48,34 +48,102 @@ export const App: React.FC = () => {
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<{
+    version: string;
+    isSimulated?: boolean;
+    install: () => Promise<void>;
+  } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
-  const handleCheckUpdate = async () => {
+  const runUpdateCheck = async (silent: boolean) => {
     if (!isTauriRuntime()) {
-      setUpdateStatus("Solo disponible en la app .exe");
-      window.setTimeout(() => setUpdateStatus(null), 2500);
+      if (!silent) {
+        if (import.meta.env.DEV) {
+          setAvailableUpdate({
+            version: "0.1.7",
+            isSimulated: true,
+            install: async () => {
+              await new Promise((r) => window.setTimeout(r, 900));
+            },
+          });
+          setUpdateStatus(null);
+        } else {
+          setUpdateStatus("Solo disponible en la app .exe");
+          window.setTimeout(() => setUpdateStatus(null), 2500);
+        }
+      }
       return;
     }
-    setCheckingUpdate(true);
-    setUpdateStatus("Buscando...");
+
+    if (!silent) {
+      setCheckingUpdate(true);
+      setUpdateStatus("Buscando...");
+    }
     try {
       const update = await check();
       if (!update) {
-        setUpdateStatus("Ya tienes la última versión");
-        window.setTimeout(() => setUpdateStatus(null), 3000);
+        if (!silent) {
+          setUpdateStatus("Ya tienes la última versión");
+          window.setTimeout(() => setUpdateStatus(null), 3000);
+        }
       } else {
-        setUpdateStatus(`Descargando v${update.version}...`);
-        await update.downloadAndInstall();
-        setUpdateStatus("Instalado. Reiniciando...");
-        await relaunch();
+        setUpdateStatus(null);
+        setAvailableUpdate({
+          version: update.version,
+          install: async () => {
+            await update.downloadAndInstall();
+            await relaunch();
+          },
+        });
       }
     } catch {
-      setUpdateStatus("No se pudo comprobar");
-      window.setTimeout(() => setUpdateStatus(null), 3000);
+      if (!silent) {
+        setUpdateStatus("No se pudo comprobar");
+        window.setTimeout(() => setUpdateStatus(null), 3000);
+      }
     } finally {
-      setCheckingUpdate(false);
+      if (!silent) {
+        setCheckingUpdate(false);
+      }
     }
   };
+
+  const handleInstallUpdate = async () => {
+    if (!availableUpdate) return;
+    setInstallingUpdate(true);
+    try {
+      await availableUpdate.install();
+      if (availableUpdate.isSimulated) {
+        setAvailableUpdate(null);
+        setUpdateStatus("Actualización simulada completada");
+        window.setTimeout(() => setUpdateStatus(null), 3000);
+      }
+    } catch {
+      setUpdateStatus("Error al instalar actualización");
+      window.setTimeout(() => setUpdateStatus(null), 3000);
+    } finally {
+      setInstallingUpdate(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isTauriRuntime()) {
+      void runUpdateCheck(true);
+    } else if (import.meta.env.DEV) {
+      // Simulación automática en localhost para ver cómo aparece al abrir Tymio
+      const timer = window.setTimeout(() => {
+        setAvailableUpdate({
+          version: "0.1.7",
+          isSimulated: true,
+          install: async () => {
+            await new Promise((r) => window.setTimeout(r, 900));
+          },
+        });
+      }, 600);
+      return () => window.clearTimeout(timer);
+    }
+  }, []);
   const {
     init,
     snapshot,
@@ -355,7 +423,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             disabled={checkingUpdate}
-            onClick={() => void handleCheckUpdate()}
+            onClick={() => void runUpdateCheck(false)}
             className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-[11px] font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50 transition"
           >
             <RefreshCw
@@ -371,7 +439,7 @@ export const App: React.FC = () => {
             className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] text-slate-500 hover:text-slate-300 transition"
           >
             <ExternalLink className="h-3 w-3" />
-            GitHub · v0.1.6
+            GitHub · v0.1.7
           </a>
         </div>
       </aside>
@@ -387,6 +455,47 @@ export const App: React.FC = () => {
 
       {showParkingLot && (
         <ParkingLotModal onClose={() => setShowParkingLot(false)} />
+      )}
+
+      {availableUpdate && (
+        <div className="fixed top-4 right-4 z-50 flex flex-wrap items-center gap-3 rounded-2xl border border-sky-500/40 bg-slate-950/95 px-4 py-3 shadow-2xl backdrop-blur max-w-[92vw]">
+          <div className="flex items-center gap-2.5 text-xs text-slate-200">
+            <RefreshCw
+              className={`h-4 w-4 shrink-0 text-sky-400 ${
+                installingUpdate ? "animate-spin" : ""
+              }`}
+            />
+            <div>
+              <span className="font-semibold text-sky-300">
+                ¡Nueva versión v{availableUpdate.version} disponible!
+              </span>
+              {availableUpdate.isSimulated && (
+                <span className="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+                  simulación
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={installingUpdate}
+              onClick={() => void handleInstallUpdate()}
+              className="rounded-lg bg-sky-500 px-3 py-1.5 text-[11px] font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-60 transition"
+            >
+              {installingUpdate ? "Descargando..." : "Actualizar ahora"}
+            </button>
+            <button
+              type="button"
+              disabled={installingUpdate}
+              onClick={() => setAvailableUpdate(null)}
+              className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-slate-700 disabled:opacity-60 transition"
+            >
+              Más tarde
+            </button>
+          </div>
+        </div>
       )}
 
       {pendingTaskEstimatePrompt && (

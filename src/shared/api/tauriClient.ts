@@ -155,6 +155,101 @@ function stopMockTicker() {
   }
 }
 
+function completeMockPhase() {
+  const completedPhase = mockSnapshot.phase;
+  const preset =
+    mockPresets.find((p) => p.id === mockSnapshot.activePresetId) ??
+    mockPresets[0];
+  const now = Date.now();
+  const nowIso = new Date().toISOString();
+
+  let estimateReachedEvt: TaskEstimateReachedEvent | null = null;
+  if (completedPhase === "focus") {
+    if (mockSnapshot.activeTaskId) {
+      mockTasks = mockTasks.map((t) => {
+        if (t.id !== mockSnapshot.activeTaskId) return t;
+        const nextDone = t.donePomodoros + 1;
+        if (t.status !== "done" && nextDone >= t.estPomodoros) {
+          estimateReachedEvt = {
+            taskId: t.id,
+            title: t.title,
+            donePomodoros: nextDone,
+            estPomodoros: t.estPomodoros,
+            isReview: t.isReview,
+            subjectId: t.subjectId,
+          };
+        }
+        return {
+          ...t,
+          donePomodoros: nextDone,
+        };
+      });
+    }
+    mockSnapshot.completedFocusCycles += 1;
+  }
+
+  mockSessions.unshift({
+    id: crypto.randomUUID(),
+    taskId: mockSnapshot.activeTaskId,
+    subjectId: null,
+    presetId: preset.id,
+    phase: completedPhase,
+    startedAt: mockSessionStartedAt ?? nowIso,
+    endedAt: nowIso,
+    plannedSec: mockSnapshot.totalSec,
+    actualSec: mockSnapshot.totalSec,
+    status: "completed",
+  });
+
+  const nextPhase =
+    completedPhase === "focus"
+      ? mockSnapshot.completedFocusCycles % preset.cyclesBeforeLong === 0
+        ? "long_break"
+        : "short_break"
+      : "focus";
+  const nextSec =
+    (nextPhase === "focus"
+      ? preset.focusMin
+      : nextPhase === "short_break"
+        ? preset.shortBreakMin
+        : preset.longBreakMin) * 60;
+  const autoStart =
+    nextPhase === "focus" ? preset.autoStartFocus : preset.autoStartBreak;
+
+  mockElapsedMs = 0;
+  mockLastTickMs = now;
+  mockSessionStartedAt = autoStart ? nowIso : null;
+  mockSnapshot = {
+    ...mockSnapshot,
+    phase: nextPhase,
+    status: autoStart ? "running" : "idle",
+    totalSec: nextSec,
+    remainingSec: secOrFallback(nextSec),
+  };
+  if (!autoStart) stopMockTicker();
+
+  emitMockTick();
+  const evt: PhaseCompletedEvent = {
+    completedPhase,
+    nextPhase,
+    autoStarted: autoStart,
+    taskId: mockSnapshot.activeTaskId,
+  };
+  mockCompleteListeners.forEach((cb) => cb(evt));
+  webChannel?.postMessage({ type: "complete", payload: evt });
+  if (estimateReachedEvt) {
+    mockTaskEstimateReachedListeners.forEach((cb) => cb(estimateReachedEvt!));
+    webChannel?.postMessage({
+      type: "task-estimate-reached",
+      payload: estimateReachedEvt,
+    });
+  }
+}
+
+function secOrFallback(sec: number): number {
+  return sec > 0 ? sec : 60;
+}
+
 function startMockTicker() {
   stopMockTicker();
   mockLastTickMs = Date.now();
@@ -169,93 +264,7 @@ function startMockTicker() {
     );
 
     if (remaining <= 0) {
-      const completedPhase = mockSnapshot.phase;
-      const preset =
-        mockPresets.find((p) => p.id === mockSnapshot.activePresetId) ??
-        mockPresets[0];
-      const nowIso = new Date().toISOString();
-
-      let estimateReachedEvt: TaskEstimateReachedEvent | null = null;
-      if (completedPhase === "focus") {
-        if (mockSnapshot.activeTaskId) {
-          mockTasks = mockTasks.map((t) => {
-            if (t.id !== mockSnapshot.activeTaskId) return t;
-            const nextDone = t.donePomodoros + 1;
-            if (t.status !== "done" && nextDone >= t.estPomodoros) {
-              estimateReachedEvt = {
-                taskId: t.id,
-                title: t.title,
-                donePomodoros: nextDone,
-                estPomodoros: t.estPomodoros,
-                isReview: t.isReview,
-                subjectId: t.subjectId,
-              };
-            }
-            return {
-              ...t,
-              donePomodoros: nextDone,
-            };
-          });
-        }
-        mockSnapshot.completedFocusCycles += 1;
-      }
-
-      mockSessions.unshift({
-        id: crypto.randomUUID(),
-        taskId: mockSnapshot.activeTaskId,
-        subjectId: null,
-        presetId: preset.id,
-        phase: completedPhase,
-        startedAt: mockSessionStartedAt ?? nowIso,
-        endedAt: nowIso,
-        plannedSec: mockSnapshot.totalSec,
-        actualSec: mockSnapshot.totalSec,
-        status: "completed",
-      });
-
-      const nextPhase =
-        completedPhase === "focus"
-          ? mockSnapshot.completedFocusCycles % preset.cyclesBeforeLong === 0
-            ? "long_break"
-            : "short_break"
-          : "focus";
-      const nextSec =
-        (nextPhase === "focus"
-          ? preset.focusMin
-          : nextPhase === "short_break"
-            ? preset.shortBreakMin
-            : preset.longBreakMin) * 60;
-      const autoStart =
-        nextPhase === "focus" ? preset.autoStartFocus : preset.autoStartBreak;
-
-      mockElapsedMs = 0;
-      mockLastTickMs = now;
-      mockSessionStartedAt = autoStart ? nowIso : null;
-      mockSnapshot = {
-        ...mockSnapshot,
-        phase: nextPhase,
-        status: autoStart ? "running" : "idle",
-        totalSec: nextSec,
-        remainingSec: nextSec,
-      };
-      if (!autoStart) stopMockTicker();
-
-      emitMockTick();
-      const evt: PhaseCompletedEvent = {
-        completedPhase,
-        nextPhase,
-        autoStarted: autoStart,
-        taskId: mockSnapshot.activeTaskId,
-      };
-      mockCompleteListeners.forEach((cb) => cb(evt));
-      webChannel?.postMessage({ type: "complete", payload: evt });
-      if (estimateReachedEvt) {
-        mockTaskEstimateReachedListeners.forEach((cb) => cb(estimateReachedEvt!));
-        webChannel?.postMessage({
-          type: "task-estimate-reached",
-          payload: estimateReachedEvt,
-        });
-      }
+      completeMockPhase();
       return;
     }
 
@@ -777,5 +786,11 @@ export const tauriClient = {
       return;
     }
     return invoke("import_backup_json", { backup });
+  },
+
+  debugCompletePhase(): void {
+    if (!isTauriRuntime() && import.meta.env.DEV) {
+      completeMockPhase();
+    }
   },
 };
